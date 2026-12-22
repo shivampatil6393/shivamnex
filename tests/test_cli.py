@@ -62,6 +62,44 @@ class Tests(unittest.TestCase):
                 shivamnex.write_reviewed(path, "old\n", "new\n", root)
             self.assertEqual(path.read_text(), "new\n")
 
+    def test_identity(self):
+        self.assertEqual(shivamnex.identity_answer("Who is your founder?"), "The founder of Raghunex AI is Shivam Raghunath Patil.")
+        self.assertIn("ShivamNex", shivamnex.identity_answer("Who are you?"))
+        self.assertIn("Raghunex AI", shivamnex.identity_answer("What is Raghunex AI?"))
+        self.assertIsNone(shivamnex.identity_answer("Who founded Google?"))
+
+    def test_memory_persistence_and_scope(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = Path(d) / "memory.sqlite3"
+            m = shivamnex.Memory(db, "/project-a")
+            m.remember("language", "Python")
+            m.close()
+            m = shivamnex.Memory(db, "/project-a")
+            self.assertEqual(m.all(), {"language": "Python"})
+            other = shivamnex.Memory(db, "/project-b")
+            self.assertEqual(other.all(), {})
+            other.close()
+            m.forget("language")
+            self.assertEqual(m.all(), {})
+            m.close()
+            self.assertEqual(db.stat().st_mode & 0o777, 0o600)
+
+    def test_repetition(self):
+        self.assertTrue(shivamnex.is_repeating("Develop the chatbot. Develop the chatbot. Develop the chatbot."))
+        self.assertFalse(shivamnex.is_repeating("Plan the app. Build the backend. Test the chatbot."))
+        class FakeAPI:
+            def stream(self, messages):
+                yield "Develop the chatbot. "
+                yield "Develop the chatbot. "
+                yield "Develop the chatbot. "
+                yield "This must not appear"
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ans = shivamnex.display_stream(FakeAPI(), [])
+        self.assertNotIn("must not appear", out.getvalue())
+        self.assertIn("Stopped repeated output", out.getvalue())
+        self.assertEqual(ans.count("Develop the chatbot"), 2)
+
     def test_rewrite(self):
         self.assertEqual(shivamnex.extract_rewrite("```python\nprint(1)\n```"), "print(1)\n")
         self.assertEqual(shivamnex.terminal_safe("a\x1b[0m\n"), "a[0m\n")
