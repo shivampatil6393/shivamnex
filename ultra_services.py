@@ -4,6 +4,8 @@ import math
 import os
 from pathlib import Path
 import shutil
+import secrets
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,10 +44,33 @@ class CloudAPI(API):
             raise RuntimeError("Cloud provider unavailable.") from None
 
 
+class LocalAPI(API):
+    """Loopback-only direct provider, with no redirect or proxy forwarding."""
+    def __init__(self, base, model, key="", timeout=90):
+        u = urlparse(base)
+        if (u.scheme != "http" or u.hostname not in {"localhost", "127.0.0.1", "::1"}
+                or u.username or u.password or u.query or u.fragment or not model):
+            raise ValueError("Local provider requires a loopback HTTP URL and model name.")
+        super().__init__(base, model, key)
+        self.timeout = timeout
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+    def request(self, route, payload=None):
+        headers = {"Accept": "application/json", "Content-Type": "application/json"}
+        if self.key:
+            headers["Authorization"] = "Bearer " + self.key
+        req = urllib.request.Request(self.base + route, headers=headers,
+                                     data=json.dumps(payload).encode() if payload is not None else None)
+        try:
+            return self.opener.open(req, timeout=self.timeout)
+        except (OSError, urllib.error.URLError):
+            raise RuntimeError("Local provider unavailable.") from None
+
+
 class Router:
     """Cloud is disabled by default. Fallback only before any text is emitted."""
-    def __init__(self, local, cloud=None):
-        self.local, self.cloud = local, cloud
+    def __init__(self, local, cloud=None, backup=None):
+        self.local, self.cloud, self.backup = local, cloud, backup
         self.enabled = False
         self.max_tokens = local.max_tokens
         self.truncated = False
@@ -54,9 +79,11 @@ class Router:
     def stream(self, messages):
         self.truncated = False
         providers = [("local", self.local)]
+        if self.backup is not None:
+            providers.append(("backup", self.backup))
         if self.enabled and self.cloud is not None:
             providers.insert(0, ("cloud", self.cloud))
-        for name, api in providers:
+        for index, (name, api) in enumerate(providers):
             emitted = False
             iterator = None
             self.last_provider = name
@@ -72,11 +99,11 @@ class Router:
                     return
                 raise RuntimeError("Empty provider response")
             except (RuntimeError, OSError, ValueError) as exc:
-                if name == "local":
-                    raise
                 if emitted:
-                    raise RuntimeError("Cloud stream interrupted after text; retry manually.") from None
-                say("[Cloud unavailable; switching to local model.]")
+                    raise RuntimeError("Provider stream interrupted after text; retry manually.") from None
+                if index == len(providers) - 1:
+                    raise RuntimeError("No configured provider returned an answer.") from None
+                say(f"[{name} provider unavailable; switching to {providers[index+1][0]} model.]")
             finally:
                 if iterator is not None:
                     iterator.close()
@@ -94,11 +121,12 @@ def cosine(a, b):
 
 class Voice:
     """Explicit 6-second push-to-talk; no background microphone or raw audio storage."""
-    def __init__(self, model_path=None, profile=None):
+    def __init__(self, model_path=None, profile=None, device=None):
         self.model_path = model_path
         self.profile = Path(profile or Path.home()/".local/share/shivamnex/voice.json")
         self.encoder = None
         self.whisper = None
+        self.device = device
 
     def record(self):
         try:
@@ -106,9 +134,17 @@ class Voice:
             import numpy as np
         except ImportError:
             raise RuntimeError("Install requirements-voice.txt to use voice.") from None
-        audio = sd.rec(16000 * 6, samplerate=16000, channels=1, dtype="float32")
+        audio = sd.rec(16000 * 6, samplerate=16000, channels=1, dtype="float32", device=self.device)
         sd.wait()
-        return np.asarray(audio).reshape(-1)
+        data = np.asarray(audio).reshape(-1)
+        if not np.isfinite(data).all():
+            raise ValueError("Microphone returned invalid audio.")
+        rms = float(np.sqrt(np.mean(data * data)))
+        if rms < 0.002:
+            raise ValueError("Audio too quiet. Select the correct microphone or speak closer.")
+        if float(np.mean(np.abs(data) >= 0.99)) > 0.02:
+            raise ValueError("Audio is clipping. Reduce microphone gain.")
+        return data
 
     def embedding(self, audio):
         try:
@@ -139,7 +175,7 @@ class Voice:
         finally:
             Path(name).unlink(missing_ok=True)
 
-    def verify(self, audio):
+    def score(self, audio):
         if not self.profile.is_file():
             raise ValueError("Enroll your voice first with /enroll.")
         if self.profile.stat().st_size > 100_000:
@@ -149,7 +185,21 @@ class Voice:
             raise ValueError("Invalid voice profile. Re-enroll.")
         candidate = self.embedding(audio)
         scores = [cosine(candidate, e) for e in values["embeddings"]]
-        return sum(scores)/len(scores) >= 0.78
+        return sum(scores)/len(scores)
+
+    def verify(self, audio):
+        return self.score(audio) >= 0.78
+
+    def challenge(self):
+        # A random phrase helps reject simple recordings; it is not anti-spoof authentication.
+        words = ("river", "green", "apple", "cloud", "paper", "orange", "garden", "silver")
+        phrase = " ".join(secrets.SystemRandom().sample(words, 3))
+        say("Read these words in order: " + phrase)
+        sample = self.record()
+        if not self.verify(sample):
+            return False
+        heard = " ".join(re.findall(r"[a-z]+", self.transcribe(sample).lower()))
+        return heard == phrase
 
     def transcribe(self, audio):
         if not self.model_path:
@@ -178,6 +228,10 @@ def desktop_command(name, platform=None, which=shutil.which):
         apps = {
             "open calculator": ["gnome-calculator"],
             "open text editor": ["gedit"],
+            "open files": ["nautilus"],
+            "media play pause": ["playerctl", "play-pause"],
+            "media next": ["playerctl", "next"],
+            "media previous": ["playerctl", "previous"],
             "volume up": ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%+", "--limit", "1.0"],
             "volume down": ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"],
             "mute volume": ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1"],
@@ -200,7 +254,7 @@ def desktop_command(name, platform=None, which=shutil.which):
 def desktop_action(name, confirm=input):
     argv = desktop_command(name)
     if argv is None:
-        raise ValueError("Unknown action. Use open calculator, open text editor, volume up/down, mute/unmute volume.")
+        raise ValueError("Unknown action. Use open calculator, open text editor, open files, media play pause/next/previous, volume up/down, mute/unmute volume.")
     if confirm(f"Run desktop action '{name}'? Type YES: ").strip() != "YES":
         say("Cancelled.")
         return False

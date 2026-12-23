@@ -1,7 +1,7 @@
 # ShivamNex
 An original, lightweight Claude-Code-inspired coding assistant for Linux terminals. Uses your own model through an OpenAI-compatible chat endpoint. No subscription, dependency or cloud account is required by this client; providers may have their own costs and terms.
 
-## Ubuntu quick start (v0.5)
+## Ubuntu quick start (v0.6)
 No Ollama, account, or API key required. On Ubuntu x64 with Python 3.9+, curl, tar and sha256sum:
 
 ```bash
@@ -152,3 +152,38 @@ SHIVAMNEX_PYTHON="$VIRTUAL_ENV/bin/python" bash local.sh --hardware --port /dev/
 Type `/cloud on` and explicitly confirm to send future prepared task prompts to the configured provider (not raw microphone audio, voice profile, saved memory, attachments, or desktop actions). If the cloud fails before returning text, the router retries locally. If it fails after returning text, it stops rather than mixing or duplicating output. `/cloud off` returns to local-only. Paid providers may charge or rate limit. No API key, free cloud service, or credentials are bundled. Cloud and local engines are not benchmarked against OpenUltron.
 
 The firmware adds LISTENING, VERIFY and SPEAKING states. Hardware, mic, real model hosting, speaker accuracy, and OS action support require testing on the target PC. This is supervised desktop control, not unrestricted desktop automation.
+
+## v0.6 reliability and local wake words
+
+### Diagnose your machine
+```bash
+python diagnostics.py --mic-list
+# Close the running bridge and serial monitor before the optional hardware test:
+python diagnostics.py --probe-esp /dev/ttyUSB0 --mic-list
+```
+
+The diagnostic reports optional dependencies, local model availability, serial ports, input audio devices, and whether the selected ESP32 returned its HELLO handshake. It does not record audio or contact cloud providers. The ESP32 bridge now requires a recent heartbeat before arming a task, disarms prepared tasks when the link is lost, cancels active generation cooperatively, and attempts to reopen only the original selected port. It does not replay tasks after reconnecting.
+
+### Local wake word
+```bash
+python -m pip install -r requirements-wake.txt
+python -c 'from openwakeword.utils import download_models; download_models()'
+python -c 'import openwakeword, pathlib; print(*pathlib.Path(openwakeword.__file__).parent.rglob("*.onnx"), sep="\n")'
+```
+
+Select the trusted downloaded wake-word model file (e.g. the Hey Jarvis ONNX model if present). Pass its full path and your microphone index from diagnostics:
+```bash
+SHIVAMNEX_PYTHON="$VIRTUAL_ENV/bin/python" bash local.sh --hardware --port /dev/ttyUSB0 --whisper-model models/whisper-tiny --wake-model /path/to/hey_jarvis_model.onnx --mic-device 0 --voice-challenge
+```
+
+Type /wake to explicitly listen for up to 60 seconds, then say the configured wake phrase. Once detected, the listener closes and the normal six-second voice input starts. A wake word never authorizes an action. The matching score is displayed; the optional randomized three-word voice challenge adds a simple live-response check, not secure liveness detection. Transcript approval is still required on the PC. Ctrl+C cancels the foreground voice service. /devices lists microphone choices and /mic-test checks audio capture for silence, non-finite samples and excessive clipping. No raw audio is saved. This is bounded foreground wake listening, not hidden or persistent background capture.
+
+### Two local providers
+You can use an already-running, authorized local gateway as primary and your local Ollama or llama.cpp server as backup. Both must be loopback HTTP endpoints with the correct installed/available model names. Example:
+```bash
+python hardware.py --port /dev/ttyUSB0 --base-url http://127.0.0.1:3001/v1 --model YOUR_GATEWAY_MODEL --fallback-url http://127.0.0.1:11434/v1 --fallback-model YOUR_OLLAMA_MODEL --whisper-model models/whisper-tiny
+```
+
+If your local gateway requires a key, set SHIVAMNEX_LOCAL_KEY privately; SHIVAMNEX_FALLBACK_KEY is separate. The local client disables proxies and redirects and never sends a cloud API key to a local provider. A backup is tried only if the primary fails before producing text. If cloud preference is explicitly enabled too, the order is cloud, primary, backup. Gateway providers may independently require authentication, access, internet connectivity, or fees. No external provider limits are bypassed.
+
+Linux desktop actions additionally support open files (Nautilus) and media play pause/next/previous (playerctl) with the same typed confirmation and fixed command mapping. Optional packages, model assets, firmware builds, latency, wake-word accuracy and actual audio/desktop behavior still need target-machine validation.
