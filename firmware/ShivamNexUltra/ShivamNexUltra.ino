@@ -25,12 +25,14 @@ void draw() {
   if (!connected) oled.print("Connect PC bridge");
   else if (state == "ARMED") oled.print("Tap: start task");
   else if (state == "THINKING" || state == "STREAMING") oled.print("Hold: cancel");
+  else if (state == "LISTENING" || state == "VERIFY" || state == "SPEAKING") oled.print("PC voice service");
   else oled.print("Hold: switch mode");
   oled.display();
 }
 bool validState(const String &s) {
   return s == "READY" || s == "ARMED" || s == "THINKING" ||
-         s == "STREAMING" || s == "DONE" || s == "CANCELLED" || s == "ERROR";
+         s == "STREAMING" || s == "DONE" || s == "CANCELLED" || s == "ERROR" ||
+         s == "LISTENING" || s == "VERIFY" || s == "SPEAKING";
 }
 void handleLine(const String &line) {
   if (!line.startsWith("STATE|")) return;

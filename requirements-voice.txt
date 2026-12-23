@@ -1,0 +1,6 @@
+-r requirements-hardware.txt
+faster-whisper>=1.1,<2
+sounddevice>=0.5,<1
+resemblyzer>=0.1.4,<1
+numpy>=1.26,<3
+pyttsx3>=2.90,<3

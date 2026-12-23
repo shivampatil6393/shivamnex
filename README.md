@@ -1,7 +1,7 @@
 # ShivamNex
 An original, lightweight Claude-Code-inspired coding assistant for Linux terminals. Uses your own model through an OpenAI-compatible chat endpoint. No subscription, dependency or cloud account is required by this client; providers may have their own costs and terms.
 
-## Ubuntu quick start (v0.4)
+## Ubuntu quick start (v0.5)
 No Ollama, account, or API key required. On Ubuntu x64 with Python 3.9+, curl, tar and sha256sum:
 
 ```bash
@@ -113,4 +113,42 @@ Replace the example port and model name with your actual port and a model instal
 4. Hold the button for at least 800 ms and release to cancel or disarm. While idle, hold it to toggle Fast, Balanced and Deep.
 5. Type /result to redisplay the last generated answer; /status reports current state. /exit disconnects.
 
-Cancellation is cooperative: it is checked when the model yields a chunk, and a stalled provider may take until its HTTP timeout to release the connection. The hardware console is independent of the existing CLI and does not share its conversation history. Voice recognition, speaker verification, cloud fallback, and GUI automation are not implemented in this release. Firmware installation and physical hardware validation are required on your PC.
+Cancellation is cooperative: it is checked when the model yields a chunk, and a stalled provider may take until its HTTP timeout to release the connection. The hardware console is independent of the existing CLI and does not share its conversation history. Version 0.5 adds optional PC voice input, experimental speaker matching, confirmed desktop controls and opt-in cloud routing below. Firmware installation and physical hardware validation are required on your PC.
+
+## Ultra v0.5: voice, speaker matching, desktop controls and cloud fallback
+
+Voice features run on the PC, not the ESP32. The optional Python dependencies are not needed for text chat. Use a supported Python 3.10–3.12 virtual environment; platform audio libraries and sufficient RAM are required. Ubuntu may need PortAudio and eSpeak system packages.
+
+```bash
+source .venv/bin/activate
+python -m pip install -r requirements-voice.txt
+# One-time model download (internet required); afterwards keep the complete directory.
+python -c 'from huggingface_hub import snapshot_download; snapshot_download(repo_id="Systran/faster-whisper-tiny", local_dir="models/whisper-tiny")'
+SHIVAMNEX_PYTHON="$VIRTUAL_ENV/bin/python" bash local.sh --hardware --port /dev/ttyUSB0 --whisper-model models/whisper-tiny
+```
+
+Use the correct serial port. With an existing compatible local provider, run `python hardware.py --port COM22 --base-url http://127.0.0.1:11434/v1 --model YOUR_MODEL --whisper-model models/whisper-tiny` on Windows.
+
+- `/enroll`: record three six-second samples of your own voice after explicit consent. Locally save embeddings, not raw audio, in ~/.local/share/shivamnex/voice.json.
+- `/voice`: manually record six seconds, compare the voice with the enrolled profile, then transcribe offline with Faster Whisper. Read the transcript and confirm on the PC before arming a task. No background listening or wake word.
+- `/voice-reset`: after confirmation, delete the saved voice profile.
+- `/speak`: read the last response aloud via the local OS speech engine.
+- `/desktop open calculator`, `/desktop open text editor`, `/desktop volume up`, `/desktop volume down`, `/desktop mute volume`, `/desktop unmute volume`: fixed, user-confirmed actions. Linux requires the corresponding installed GNOME apps and wpctl audio tool; Windows supports calculator and text editor. A matching spoken phrase is also offered for typed confirmation. Model output never invokes desktop tools.
+
+Speaker matching is experimental. The cosine similarity threshold is provisional and not calibrated for your microphone or population. Replay or synthetic voice can fool this kind of comparison; it is **not** secure authentication, proof of identity or authorization. Every desktop action still requires typed confirmation. Only enroll your own voice, keep your profile private, and delete it when no longer needed. Audio is recorded only on demand. Embeddings are sensitive biometric data; on Windows the profile inherits the user's filesystem access permissions.
+
+### Optional cloud preference (local is default)
+
+Set your own OpenAI-compatible HTTPS endpoint, model and API key privately before launching the hardware console. Example configuration uses placeholders:
+
+```bash
+export SHIVAMNEX_CLOUD_URL='https://your-provider.example/v1'
+export SHIVAMNEX_CLOUD_MODEL='your-model'
+read -rsp 'Cloud API key: ' SHIVAMNEX_CLOUD_KEY; echo
+export SHIVAMNEX_CLOUD_KEY
+SHIVAMNEX_PYTHON="$VIRTUAL_ENV/bin/python" bash local.sh --hardware --port /dev/ttyUSB0
+```
+
+Type `/cloud on` and explicitly confirm to send future prepared task prompts to the configured provider (not raw microphone audio, voice profile, saved memory, attachments, or desktop actions). If the cloud fails before returning text, the router retries locally. If it fails after returning text, it stops rather than mixing or duplicating output. `/cloud off` returns to local-only. Paid providers may charge or rate limit. No API key, free cloud service, or credentials are bundled. Cloud and local engines are not benchmarked against OpenUltron.
+
+The firmware adds LISTENING, VERIFY and SPEAKING states. Hardware, mic, real model hosting, speaker accuracy, and OS action support require testing on the target PC. This is supervised desktop control, not unrestricted desktop automation.

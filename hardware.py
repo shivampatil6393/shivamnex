@@ -8,7 +8,10 @@ from urllib.parse import urlparse
 
 from shivamnex import API, PROFILES, SYSTEM, VERSION, is_repeating, say
 
-STATES = {"READY", "ARMED", "THINKING", "STREAMING", "DONE", "CANCELLED", "ERROR"}
+from ultra_services import CloudAPI, Router, Voice, desktop_action, desktop_command, speak
+
+STATES = {"READY", "ARMED", "THINKING", "STREAMING", "DONE", "CANCELLED", "ERROR",
+          "LISTENING", "VERIFY", "SPEAKING"}
 MODES = tuple(PROFILES)
 
 
@@ -26,7 +29,7 @@ def parse_event(data):
 
 
 class Console:
-    def __init__(self, port, api, profile="fast"):
+    def __init__(self, port, api, profile="fast", voice=None):
         self.port, self.api, self.mode = port, api, profile
         self.lock = threading.RLock()
         self.cancel = threading.Event()
@@ -36,6 +39,8 @@ class Console:
         self.result = ""
         self.state = "READY"
         self.count = 0
+        self.voice = voice or Voice()
+        self.modal = False
 
     def show(self, state=None, count=None):
         with self.lock:
@@ -60,6 +65,8 @@ class Console:
         with self.lock:
             if event == "HELLO":
                 self.show()
+            elif self.modal:
+                return
             elif event == "HOLD":
                 if self.worker is not None and self.worker.is_alive():
                     self.cancel.set()
@@ -154,6 +161,65 @@ class Console:
                 self.stop.set()
                 self.cancel.set()
 
+    def local_service(self, line):
+        # Serial events cannot start or approve a task during a local interaction.
+        with self.lock:
+            if self.pending is not None or (self.worker is not None and self.worker.is_alive()):
+                say("Finish or disarm the current task first.")
+                return
+            self.modal = True
+        try:
+            if line == "/enroll":
+                if input("Enroll your own voice? Store three local voice embeddings. Type YES: ").strip() == "YES":
+                    self.show("LISTENING", 0)
+                    self.voice.enroll()
+                    say("Voice profile saved locally.")
+            elif line == "/voice-reset":
+                if input("Delete your saved voice profile? Type YES: ").strip() == "YES":
+                    self.voice.remove()
+                    say("Voice profile deleted.")
+            elif line == "/voice":
+                if not self.voice.profile.is_file():
+                    raise ValueError("Use /enroll first.")
+                if not self.voice.model_path:
+                    raise ValueError("Configure --whisper-model first.")
+                self.show("LISTENING", 0)
+                say("Speak now (six seconds).")
+                audio = self.voice.record()
+                self.show("VERIFY", 0)
+                if not self.voice.verify(audio):
+                    say("Voice did not match the enrolled profile. Nothing armed.")
+                    return
+                transcript = self.voice.transcribe(audio)
+                say("Recognized: " + transcript)
+                # Voice is never an authorization token; user must confirm via the PC.
+                if desktop_command(transcript) is not None:
+                    desktop_action(transcript)
+                elif input("Prepare this AI task? Type YES: ").strip() == "YES":
+                    self.arm("ask", transcript)
+                    say("Voice task armed. Tap ESP32 or /start.")
+            elif line == "/speak":
+                self.show("SPEAKING", 0)
+                speak(self.result)
+            elif line.startswith("/desktop "):
+                desktop_action(line.split(" ", 1)[1])
+            elif line in {"/cloud on", "/cloud off"}:
+                if not isinstance(self.api, Router) or self.api.cloud is None:
+                    raise ValueError("No cloud provider configured.")
+                if line == "/cloud off":
+                    self.api.enabled = False
+                    say("Local only.")
+                elif input("Prepared AI prompts will be sent to the configured HTTPS provider. Charges may apply. Type YES: ").strip() == "YES":
+                    self.api.enabled = True
+                    say("Cloud preferred; local fallback enabled until /cloud off or exit.")
+        except Exception as exc:
+            say("Service unavailable: " + str(exc))
+        finally:
+            with self.lock:
+                self.modal = False
+                if self.pending is None:
+                    self.show("READY", 0)
+
     def run(self):
         listener = threading.Thread(target=self.listen, daemon=True)
         listener.start()
@@ -161,6 +227,7 @@ class Console:
         say("ask <question> or plan <goal> to arm; tap button to start.")
         say("Hold button to cancel/disarm or cycle mode when idle.")
         say("/start, /cancel, /result, /status, /exit also work on PC.")
+        say("/enroll, /voice, /voice-reset, /speak, /desktop <action>, /cloud on|off")
         try:
             while not self.stop.is_set():
                 line = input("ultra > ").strip()
@@ -172,8 +239,11 @@ class Console:
                     self.action("HOLD")
                 elif line == "/result":
                     say(self.result or "(no result yet)")
+                elif line in {"/enroll", "/voice", "/voice-reset", "/speak", "/cloud on", "/cloud off"} or line.startswith("/desktop "):
+                    self.local_service(line)
                 elif line == "/status":
-                    say(f"{self.state} | {self.mode} | {self.count} characters")
+                    route = "cloud preferred" if getattr(self.api, "enabled", False) else "local only"
+                    say(f"{self.state} | {self.mode} | {self.count} characters | {route}")
                 elif line.startswith(("ask ", "plan ")):
                     kind, goal = line.split(" ", 1)
                     try:
@@ -199,6 +269,9 @@ def main():
     p.add_argument("--base-url", default=os.getenv("SHIVAMNEX_BASE_URL", "http://127.0.0.1:8081/v1"))
     p.add_argument("--model", default=os.getenv("SHIVAMNEX_MODEL", "qwen-local"))
     p.add_argument("--profile", choices=MODES, default=os.getenv("SHIVAMNEX_PROFILE", "fast"))
+    p.add_argument("--whisper-model", default=os.getenv("SHIVAMNEX_WHISPER_MODEL"))
+    p.add_argument("--cloud-url", default=os.getenv("SHIVAMNEX_CLOUD_URL"))
+    p.add_argument("--cloud-model", default=os.getenv("SHIVAMNEX_CLOUD_MODEL"))
     a = p.parse_args()
     url = urlparse(a.base_url)
     if url.scheme != "http" or url.hostname not in {"127.0.0.1", "localhost", "::1"} or url.username or url.password:
@@ -207,8 +280,15 @@ def main():
         import serial
     except ImportError:
         p.error("Install pyserial: python3 -m pip install pyserial (prefer a virtual environment)")
+    cloud = None
+    if a.cloud_url or a.cloud_model:
+        try:
+            cloud = CloudAPI(a.cloud_url or "", a.cloud_model, os.getenv("SHIVAMNEX_CLOUD_KEY"))
+        except ValueError as exc:
+            p.error(str(exc))
+    router = Router(API(a.base_url, a.model), cloud)
     with serial.Serial(a.port, 115200, timeout=0.2, write_timeout=1.0) as port:
-        Console(port, API(a.base_url, a.model), a.profile).run()
+        Console(port, router, a.profile, Voice(a.whisper_model)).run()
 
 
 if __name__ == "__main__":
