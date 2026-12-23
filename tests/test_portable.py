@@ -1,10 +1,11 @@
 import unittest
+import hashlib
 from unittest.mock import patch
 from pathlib import Path
 import tempfile
 import sys
 
-from portable import select_port, client_command, server_command
+from portable import select_port, client_command, server_command, cached_assets, CACHED_MODEL
 from ultra_services import desktop_command
 from hardware import DesktopPort, Console
 from test_services import TestAPI
@@ -40,6 +41,20 @@ class TestPortable(unittest.TestCase):
                 self.assertEqual(cmd[cmd.index("-m")+1], str(p.resolve()))
                 with self.assertRaises(ValueError):
                     server_command("llama-server", str(p), 80, 4, 4096, 0)
+
+    def test_cached_model_migration(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(ValueError):
+                cached_assets(d)
+            model = Path(d)/CACHED_MODEL
+            model.write_bytes(b"test_model")
+            with patch("portable.shutil.which", return_value="/trusted/llama-server"):
+                with self.assertRaises(ValueError):
+                    cached_assets(d)
+                with patch("portable.CACHED_SHA256", hashlib.sha256(b"test_model").hexdigest()):
+                    engine, path = cached_assets(d)
+                    self.assertEqual(engine, "/trusted/llama-server")
+                    self.assertEqual(Path(path), model)
 
     def test_desktop_no_hardware(self):
         c = Console(DesktopPort(), TestAPI(["answer"]))

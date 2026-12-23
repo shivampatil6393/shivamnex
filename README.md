@@ -1,7 +1,7 @@
-# ShivamNex
-An original, lightweight Claude-Code-inspired coding assistant for Linux terminals. Uses your own model through an OpenAI-compatible chat endpoint. No subscription, dependency or cloud account is required by this client; providers may have their own costs and terms.
+# ShivamNex AI Ultra v0.7.1
+An original lightweight coding and voice assistant for Linux, Windows and macOS. Uses your own model through an OpenAI-compatible chat endpoint. The local text client requires no cloud account or subscription; optional voice and hardware features need additional packages.
 
-## Cross-platform quick start (v0.7)
+## Cross-platform quick start
 
 The Python launcher is shared across Linux, Windows and macOS (Python 3.10–3.12 recommended). Install a compatible local inference provider separately for your OS, for example [Ollama](https://ollama.com/download) with the model you choose to pull. The default example assumes a running Ollama server on port 11434 and a downloaded `qwen2.5:3b`. You may point it to your own existing server and exact model using `--base-url` and `--model`. The portable launcher does not download executable runtimes or models automatically.
 
@@ -46,11 +46,11 @@ For an already installed llama.cpp executable and trusted GGUF file, the launche
 python portable.py --desktop --llama-server /path/to/llama-server --gguf "/path/to/model.gguf" --threads 4 --context 4096
 ```
 
-On Windows use the full path to llama-server.exe if needed. Set GPU layers only when using a compatible GPU build; CPU is the default. Linux's legacy `bash local.sh` still supports the previously documented automatic CPU-runtime download.
+On Windows use the full path to llama-server.exe if needed. Set GPU layers only when using a compatible GPU build; CPU is the default.
 
 ### Cross-platform optional capabilities
 
-Install `requirements-voice.txt` in the virtual environment for voice, or `requirements-wake.txt` for the optional wake-word detector if compatible wheels are available for your OS/architecture. Apple Silicon and some Windows/Python combinations may need a compatible ONNX/audio stack; the core text and hardware console does not require those dependencies. Follow the v0.5/v0.6 model download steps below, then append `--whisper-model models/whisper-tiny` (and optionally `--wake-model PATH_TO_ONNX`) to the portable launch command. Linux may need PortAudio/eSpeak system packages, Windows uses the system speech engine, and macOS may require microphone permissions in System Settings and an appropriate local speech backend. Windows filesystem access permissions protect the voice profile; POSIX chmod is not an ACL on Windows.
+Install `requirements-voice.txt` in the virtual environment for voice, or `requirements-wake.txt` for the optional wake-word detector if compatible wheels are available for your OS/architecture. Apple Silicon and some Windows/Python combinations may need a compatible ONNX/audio stack; the core text and hardware console does not require those dependencies. Follow the model download steps below, then append `--whisper-model models/whisper-tiny` (and optionally `--wake-model PATH_TO_ONNX`) to the portable launch command. Linux may need PortAudio/eSpeak system packages, Windows uses the system speech engine, and macOS may require microphone permissions in System Settings and an appropriate local speech backend. Windows filesystem access permissions protect the voice profile; POSIX chmod is not an ACL on Windows.
 
 | Desktop action | Linux | Windows | macOS |
 | --- | --- | --- | --- |
@@ -60,16 +60,16 @@ Install `requirements-voice.txt` in the virtual environment for voice, or `requi
 
 All desktop actions require typed YES confirmation; OS tools must be available, and macOS may prompt for permission to control Music. No arbitrary keys, shell commands or model-generated actions are accepted. A cross-platform GitHub Actions matrix is included for dependency-free unit tests on Windows, Linux and macOS, but physical hardware, model runtime and optional audio dependencies still need actual testing on each target OS.
 
-## Ubuntu quick start (v0.7)
-No Ollama, account, or API key required. On Ubuntu x64 with Python 3.9+, curl, tar and sha256sum:
+## Migrating an earlier installation
+
+The repository now uses one launcher, `portable.py`. The older Linux-only launch and install scripts have been removed. Previous model files and your local saved conversations remain on your computer. If you already downloaded the original Qwen 0.5B model and compatible runtime, reuse them without another download:
 
 ```bash
-git clone https://github.com/shivampatil6393/shivamnex.git
-cd shivamnex
-bash local.sh
+python portable.py --cached-local
+python portable.py --cached-local --hardware --port auto
 ```
 
-The launcher reuses an installed llama-server or the one previously downloaded into ~/shivamnex-ai. Otherwise it downloads the public Ubuntu CPU runtime from the official llama.cpp release. It downloads the official Qwen2.5 0.5B Instruct Q4_0 model (429 MB) once and verifies its SHA-256. The local server listens only on 127.0.0.1:8081; it is stopped when the terminal exits. Downloads require internet, afterwards the model runs on your CPU. If local startup fails, see ~/shivamnex-ai/server.log. The model is small and has limited coding ability. After the first verified download, it can work offline as long as the engine and model remain installed.
+The migration checks the model against its original SHA-256 and uses an installed llama-server or a single executable from the former Linux engine cache. If no compatible engine is available, use an installed Ollama server or pass an existing GGUF and native llama-server executable as described above.
 
 ## Performance and model upgrades
 The local launcher defaults to Fast mode for low latency. Change profile during chat with /profile fast, /profile balanced or /profile deep; larger budgets may improve complex answers at the cost of speed. /stats reports elapsed time, first-text latency and characters generated (not token throughput).
@@ -84,21 +84,19 @@ These character budgets are approximate; actual tokenizer limits vary. Increase 
 
 For a compatible, already downloaded GGUF model:
 ```bash
-SHIVAMNEX_MODEL_FILE="$HOME/models/my-model.gguf" SHIVAMNEX_CONTEXT=8192 SHIVAMNEX_THREADS=4 bash local.sh --profile balanced
+python portable.py --llama-server llama-server --gguf "$HOME/models/my-model.gguf" --context 8192 --threads 4 --profile balanced
 ```
 
-Only use a trusted GGUF. The built-in model download remains checksum-verified; your custom model is not automatically verified. Set SHIVAMNEX_GPU_LAYERS to the number of layers you want offloaded only if your installed llama-server was built for your GPU; the downloaded CPU runtime is not a GPU build. Experiment with thread count and compare /stats on the same prompt. A larger model may be slower but more capable. No model is guaranteed to match Claude or perform every task.
-
-Optional: install the standalone CLI with `bash install.sh`, then `export PATH="$HOME/.local/bin:$PATH"`. Standalone use requires a running compatible server.
+Only use a trusted GGUF. The cached original model is checksum-verified; your custom model is not automatically verified. Set --gpu-layers only if your installed llama-server was built for your GPU. Experiment with thread count and compare /stats on the same prompt. A larger model may be slower but more capable. No model is guaranteed to match Claude or perform every task.
 
 ## Connect to your own provider
-Default: `http://127.0.0.1:8081/v1` with model alias `qwen-local`. To use Ollama separately, launch with `shivamnex --base-url http://127.0.0.1:11434/v1 --model YOUR_INSTALLED_MODEL`. For an OpenAI-compatible gateway such as your local FreeLLMAPI instance, set its actual API base URL and model name:
+The portable launcher defaults to Ollama at `http://127.0.0.1:11434/v1` with model `qwen2.5:3b`. Use `python portable.py --base-url http://127.0.0.1:11434/v1 --model YOUR_INSTALLED_MODEL` to select a model. For an OpenAI-compatible gateway such as your local FreeLLMAPI instance, set its actual API base URL and model name:
 
 ```bash
 export SHIVAMNEX_BASE_URL=http://127.0.0.1:3001/v1
 export SHIVAMNEX_MODEL=your-available-model
 # If the provider requires authentication, set SHIVAMNEX_API_KEY privately.
-shivamnex
+python portable.py
 ```
 
 The client does not provide or bypass authentication for Claude or any paid provider. The specific FCC gateway is not bundled; it must expose OpenAI-compatible /models and streaming /chat/completions endpoints.
@@ -126,7 +124,7 @@ https://github.com/shivampatil6393/shivamnex
 
 ## Ultra hardware console (ESP32 + OLED)
 
-An original hardware companion inspired by the status-driven desktop design documented in [OpenUltron](https://github.com/Open-Ultron/OpenUltron). No OpenUltron code or assets are copied. This console uses the PC for model inference and the ESP32 for a USB-only control panel. It does not run model-generated shell commands, emulate a keyboard, or take control of other programs.
+An original hardware companion inspired by the status-driven desktop design documented in [OpenUltron](https://github.com/Open-Ultron/OpenUltron). No OpenUltron code or assets are copied. This console uses the PC for model inference and the ESP32 for a USB-only control panel. It does not run model-generated shell commands, type arbitrary text, or autonomously control other programs.
 
 ### Wiring
 
@@ -143,26 +141,15 @@ Use a 3.3V-compatible button module. For a buzzer module that needs more current
 
 In Arduino IDE, select the ESP32 Dev Module, install Adafruit GFX and Adafruit SSD1306, then open and upload `firmware/ShivamNexUltra/ShivamNexUltra.ino`. Select your actual board's serial port. Close the serial monitor before running the PC bridge.
 
-### Ubuntu
+### Connect the console
 
 ```bash
-python3 -m venv .venv
-. .venv/bin/activate
 python -m pip install -r requirements-hardware.txt
-ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null
-SHIVAMNEX_PYTHON="$VIRTUAL_ENV/bin/python" bash local.sh --hardware --port /dev/ttyUSB0
+python diagnostics.py
+python portable.py --hardware --port auto
 ```
 
-Replace the port with the actual device. If Linux denies access, verify your serial group membership (usually dialout) and log in again after any authorized change. The launcher starts the existing local model engine and stops it when you exit.
-
-On Windows, or if a compatible local model server is already running, use:
-
-```powershell
-python -m pip install -r requirements-hardware.txt
-python hardware.py --port COM22 --base-url http://127.0.0.1:11434/v1 --model YOUR_INSTALLED_MODEL
-```
-
-Replace the example port and model name with your actual port and a model installed in the running local server. The bridge only accepts a loopback HTTP provider.
+Use the actual port explicitly if auto detection cannot choose one, for example `COM22`, `/dev/ttyUSB0` or `/dev/cu.usbserial-123`. If no ESP32 is connected, use `python portable.py --desktop`. The Ultra console only accepts a loopback HTTP local provider, with optional explicit cloud routing.
 
 ### Operation
 
@@ -172,9 +159,9 @@ Replace the example port and model name with your actual port and a model instal
 4. Hold the button for at least 800 ms and release to cancel or disarm. While idle, hold it to toggle Fast, Balanced and Deep.
 5. Type /result to redisplay the last generated answer; /status reports current state. /exit disconnects.
 
-Cancellation is cooperative: it is checked when the model yields a chunk, and a stalled provider may take until its HTTP timeout to release the connection. The hardware console is independent of the existing CLI and does not share its conversation history. Version 0.5 adds optional PC voice input, experimental speaker matching, confirmed desktop controls and opt-in cloud routing below. Firmware installation and physical hardware validation are required on your PC.
+Cancellation is cooperative: it is checked when the model yields a chunk, and a stalled provider may take until its HTTP timeout to release the connection. The hardware console is independent of the existing CLI and does not share its conversation history. Optional PC voice input, experimental speaker matching, confirmed desktop controls and opt-in cloud routing are described below. Firmware installation and physical hardware validation are required on your PC.
 
-## Ultra v0.5: voice, speaker matching, desktop controls and cloud fallback
+## Voice, speaker matching, desktop controls and cloud fallback
 
 Voice features run on the PC, not the ESP32. The optional Python dependencies are not needed for text chat. Use a supported Python 3.10–3.12 virtual environment; platform audio libraries and sufficient RAM are required. Ubuntu may need PortAudio and eSpeak system packages.
 
@@ -183,16 +170,16 @@ source .venv/bin/activate
 python -m pip install -r requirements-voice.txt
 # One-time model download (internet required); afterwards keep the complete directory.
 python -c 'from huggingface_hub import snapshot_download; snapshot_download(repo_id="Systran/faster-whisper-tiny", local_dir="models/whisper-tiny")'
-SHIVAMNEX_PYTHON="$VIRTUAL_ENV/bin/python" bash local.sh --hardware --port /dev/ttyUSB0 --whisper-model models/whisper-tiny
+python portable.py --hardware --port auto --whisper-model models/whisper-tiny
 ```
 
-Use the correct serial port. With an existing compatible local provider, run `python hardware.py --port COM22 --base-url http://127.0.0.1:11434/v1 --model YOUR_MODEL --whisper-model models/whisper-tiny` on Windows.
+Use the correct serial port. With an existing compatible local provider, run `python portable.py --hardware --port COM22 --base-url http://127.0.0.1:11434/v1 --model YOUR_MODEL --whisper-model models/whisper-tiny` on Windows.
 
 - `/enroll`: record three six-second samples of your own voice after explicit consent. Locally save embeddings, not raw audio, in ~/.local/share/shivamnex/voice.json.
-- `/voice`: manually record six seconds, compare the voice with the enrolled profile, then transcribe offline with Faster Whisper. Read the transcript and confirm on the PC before arming a task. No background listening or wake word.
+- `/voice`: manually record six seconds, compare the voice with the enrolled profile, then transcribe offline with Faster Whisper. Read the transcript and confirm on the PC before arming a task. No background listening; opt-in foreground wake-word mode is described below.
 - `/voice-reset`: after confirmation, delete the saved voice profile.
 - `/speak`: read the last response aloud via the local OS speech engine.
-- `/desktop open calculator`, `/desktop open text editor`, `/desktop volume up`, `/desktop volume down`, `/desktop mute volume`, `/desktop unmute volume`: fixed, user-confirmed actions. Linux requires the corresponding installed GNOME apps and wpctl audio tool; Windows supports calculator and text editor. A matching spoken phrase is also offered for typed confirmation. Model output never invokes desktop tools.
+- `/desktop open calculator`, `/desktop open text editor`, `/desktop volume up`, `/desktop volume down`, `/desktop mute volume`, `/desktop unmute volume`: fixed, user-confirmed actions. Linux requires the corresponding installed GNOME apps and wpctl audio tool; Windows and macOS support the platform actions listed above. A matching spoken phrase is also offered for typed confirmation. Model output never invokes desktop tools.
 
 Speaker matching is experimental. The cosine similarity threshold is provisional and not calibrated for your microphone or population. Replay or synthetic voice can fool this kind of comparison; it is **not** secure authentication, proof of identity or authorization. Every desktop action still requires typed confirmation. Only enroll your own voice, keep your profile private, and delete it when no longer needed. Audio is recorded only on demand. Embeddings are sensitive biometric data; on Windows the profile inherits the user's filesystem access permissions.
 
@@ -205,14 +192,14 @@ export SHIVAMNEX_CLOUD_URL='https://your-provider.example/v1'
 export SHIVAMNEX_CLOUD_MODEL='your-model'
 read -rsp 'Cloud API key: ' SHIVAMNEX_CLOUD_KEY; echo
 export SHIVAMNEX_CLOUD_KEY
-SHIVAMNEX_PYTHON="$VIRTUAL_ENV/bin/python" bash local.sh --hardware --port /dev/ttyUSB0
+python portable.py --hardware --port auto
 ```
 
 Type `/cloud on` and explicitly confirm to send future prepared task prompts to the configured provider (not raw microphone audio, voice profile, saved memory, attachments, or desktop actions). If the cloud fails before returning text, the router retries locally. If it fails after returning text, it stops rather than mixing or duplicating output. `/cloud off` returns to local-only. Paid providers may charge or rate limit. No API key, free cloud service, or credentials are bundled. Cloud and local engines are not benchmarked against OpenUltron.
 
 The firmware adds LISTENING, VERIFY and SPEAKING states. Hardware, mic, real model hosting, speaker accuracy, and OS action support require testing on the target PC. This is supervised desktop control, not unrestricted desktop automation.
 
-## v0.6 reliability and local wake words
+## Reliability and local wake words
 
 ### Diagnose your machine
 ```bash
@@ -232,7 +219,7 @@ python -c 'import openwakeword, pathlib; print(*pathlib.Path(openwakeword.__file
 
 Select the trusted downloaded wake-word model file (e.g. the Hey Jarvis ONNX model if present). Pass its full path and your microphone index from diagnostics:
 ```bash
-SHIVAMNEX_PYTHON="$VIRTUAL_ENV/bin/python" bash local.sh --hardware --port /dev/ttyUSB0 --whisper-model models/whisper-tiny --wake-model /path/to/hey_jarvis_model.onnx --mic-device 0 --voice-challenge
+python portable.py --hardware --port auto --whisper-model models/whisper-tiny --wake-model /path/to/hey_jarvis_model.onnx --mic-device 0 --voice-challenge
 ```
 
 Type /wake to explicitly listen for up to 60 seconds, then say the configured wake phrase. Once detected, the listener closes and the normal six-second voice input starts. A wake word never authorizes an action. The matching score is displayed; the optional randomized three-word voice challenge adds a simple live-response check, not secure liveness detection. Transcript approval is still required on the PC. Ctrl+C cancels the foreground voice service. /devices lists microphone choices and /mic-test checks audio capture for silence, non-finite samples and excessive clipping. No raw audio is saved. This is bounded foreground wake listening, not hidden or persistent background capture.
@@ -240,7 +227,7 @@ Type /wake to explicitly listen for up to 60 seconds, then say the configured wa
 ### Two local providers
 You can use an already-running, authorized local gateway as primary and your local Ollama or llama.cpp server as backup. Both must be loopback HTTP endpoints with the correct installed/available model names. Example:
 ```bash
-python hardware.py --port /dev/ttyUSB0 --base-url http://127.0.0.1:3001/v1 --model YOUR_GATEWAY_MODEL --fallback-url http://127.0.0.1:11434/v1 --fallback-model YOUR_OLLAMA_MODEL --whisper-model models/whisper-tiny
+python portable.py --hardware --port /dev/ttyUSB0 --base-url http://127.0.0.1:3001/v1 --model YOUR_GATEWAY_MODEL --fallback-url http://127.0.0.1:11434/v1 --fallback-model YOUR_OLLAMA_MODEL --whisper-model models/whisper-tiny
 ```
 
 If your local gateway requires a key, set SHIVAMNEX_LOCAL_KEY privately; SHIVAMNEX_FALLBACK_KEY is separate. The local client disables proxies and redirects and never sends a cloud API key to a local provider. A backup is tried only if the primary fails before producing text. If cloud preference is explicitly enabled too, the order is cloud, primary, backup. Gateway providers may independently require authentication, access, internet connectivity, or fees. No external provider limits are bypassed.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cross-platform launcher for user-installed local models and optional ESP32."""
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -15,6 +16,31 @@ from ultra_services import NoRedirect
 from diagnostics import port_list
 
 ROOT = Path(__file__).resolve().parent
+CACHED_MODEL = "qwen2.5-0.5b-instruct-q4_0.gguf"
+CACHED_SHA256 = "7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed"
+
+
+def cached_assets(home=None):
+    """Reuse only the former launcher's known model and an existing local runtime."""
+    directory = Path(home or os.getenv("SHIVAMNEX_LOCAL_DIR", str(Path.home()/"shivamnex-ai"))).expanduser()
+    model = directory/CACHED_MODEL
+    if not model.is_file():
+        raise ValueError("No cached model found. Install Ollama or specify --llama-server and --gguf.")
+    checksum = hashlib.sha256()
+    with model.open("rb") as file:
+        for chunk in iter(lambda: file.read(1024*1024), b""):
+            checksum.update(chunk)
+    if checksum.hexdigest() != CACHED_SHA256:
+        raise ValueError("Cached model failed its original SHA-256 check.")
+    engine = shutil.which("llama-server")
+    if not engine and sys.platform.startswith("linux"):
+        candidates = sorted(p for p in (directory/"engine").rglob("llama-server")
+                            if p.is_file() and os.access(p, os.X_OK))
+        if len(candidates) == 1:
+            engine = str(candidates[0])
+    if not engine:
+        raise ValueError("No compatible installed llama-server found. Specify --llama-server and --gguf.")
+    return engine, str(model)
 
 def select_port(ports):
     """Automatically select only one plausible USB serial device; never guess."""
@@ -88,6 +114,7 @@ def main():
     p.add_argument("--port", default="auto", help="USB serial port or auto")
     p.add_argument("--base-url", default=os.getenv("SHIVAMNEX_BASE_URL", "http://127.0.0.1:11434/v1"))
     p.add_argument("--model", default=os.getenv("SHIVAMNEX_MODEL", "qwen2.5:3b"))
+    p.add_argument("--cached-local", action="store_true", help="Reuse the original checksum-verified local model and installed/cached engine")
     p.add_argument("--llama-server", help="Optional installed llama-server executable; starts a local GGUF engine")
     p.add_argument("--gguf", help="Trusted existing GGUF file (required with --llama-server)")
     p.add_argument("--server-port", type=int, default=8081)
@@ -105,6 +132,10 @@ def main():
     try:
         if mode == "hardware" and port == "auto":
             port = select_port(port_list())
+        if a.cached_local:
+            if a.llama_server or a.gguf:
+                raise ValueError("--cached-local cannot be combined with --llama-server or --gguf.")
+            a.llama_server, a.gguf = cached_assets()
         if a.llama_server or a.gguf:
             if not a.llama_server or not a.gguf:
                 raise ValueError("Supply both --llama-server and --gguf.")
