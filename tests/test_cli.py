@@ -62,6 +62,42 @@ class Tests(unittest.TestCase):
                 shivamnex.write_reviewed(path, "old\n", "new\n", root)
             self.assertEqual(path.read_text(), "new\n")
 
+    def test_context_budget(self):
+        history = [{"role":"user","content":"x"*1000}, {"role":"assistant","content":"y"*1000},
+                   {"role":"user","content":"recent"}, {"role":"assistant","content":"answer"}]
+        result = shivamnex.build_request("current", history, {"a.py": "z"*1000}, {}, 300)
+        self.assertIn("current", result[-1]["content"])
+        self.assertIn("File excerpt truncated", result[-1]["content"])
+        self.assertEqual(result[1]["content"], "recent")
+        self.assertLessEqual(sum(len(m["content"]) for m in result[1:]), 300)
+        with self.assertRaises(ValueError):
+            shivamnex.build_request("x"*301, [], {}, {}, 300)
+
+    def test_local_search(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            (root / "main.py").write_text("hello\nNeedle\n")
+            (root / ".env").write_text("needle secret")
+            (root / "binary.dat").write_bytes(b"\x00needle")
+            self.assertEqual(shivamnex.search_project(root, "needle"), ["main.py:2: Needle"])
+
+    def test_sessions(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = Path(d) / "memory.sqlite3"
+            messages = [{"role":"user","content":"hello"}, {"role":"assistant","content":"hi"}]
+            m = shivamnex.Memory(db, "/a")
+            m.save_session("work", messages)
+            m.close()
+            m = shivamnex.Memory(db, "/a")
+            self.assertEqual(m.session_names(), ["work"])
+            self.assertEqual(m.load_session("work"), messages)
+            other = shivamnex.Memory(db, "/b")
+            self.assertEqual(other.session_names(), [])
+            other.close()
+            m.delete_session("work")
+            self.assertEqual(m.session_names(), [])
+            m.close()
+
     def test_identity(self):
         self.assertEqual(shivamnex.identity_answer("Who is your founder?"), "The founder of Raghunex AI is Shivam Raghunath Patil.")
         self.assertIn("ShivamNex", shivamnex.identity_answer("Who are you?"))

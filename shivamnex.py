@@ -12,12 +12,20 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
+PROFILES = {
+    "fast": (256, 6_000),
+    "balanced": (768, 10_000),
+    "deep": (1536, 16_000),
+}
+# Character budgets are conservative heuristics, not tokenizer guarantees.
+
 LIMIT = 40_000
 IDENTITY = (
     "ShivamNex is the personal AI assistant of Raghunex AI, founded by "
@@ -64,6 +72,32 @@ class Memory:
         self.db = sqlite3.connect(path)
         self.workspace = workspace
         self.db.execute("CREATE TABLE IF NOT EXISTS memory (workspace TEXT, name TEXT, value TEXT, PRIMARY KEY(workspace,name))")
+        self.db.execute("CREATE TABLE IF NOT EXISTS sessions (workspace TEXT, name TEXT, messages TEXT, PRIMARY KEY(workspace,name))")
+        self.db.commit()
+
+    def save_session(self, name, messages):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
+            raise ValueError("Session names must be 1–64 letters, digits, underscores or hyphens.")
+        clean = messages[-40:]
+        if len(json.dumps(clean)) > 256_000:
+            raise ValueError("Session too large. Clear or shorten the conversation.")
+        self.db.execute("INSERT OR REPLACE INTO sessions VALUES (?,?,?)",
+                        (self.workspace, name, json.dumps(clean)))
+        self.db.commit()
+
+    def session_names(self):
+        return [row[0] for row in self.db.execute(
+            "SELECT name FROM sessions WHERE workspace=? ORDER BY name", (self.workspace,))]
+
+    def load_session(self, name):
+        row = self.db.execute("SELECT messages FROM sessions WHERE workspace=? AND name=?",
+                              (self.workspace, name)).fetchone()
+        if not row:
+            raise ValueError("Session not found. Use /sessions.")
+        return json.loads(row[0])
+
+    def delete_session(self, name):
+        self.db.execute("DELETE FROM sessions WHERE workspace=? AND name=?", (self.workspace, name))
         self.db.commit()
 
     def remember(self, name, value):
@@ -93,6 +127,14 @@ HELP = """Commands
   /forget <name>           Remove a saved preference
   /model [name]            View or select a model
   /models                  List available provider models
+  /profile [fast|balanced|deep]  Set response and context budgets
+  /stats                   Show last response timing
+  /plan <goal>             Ask for a step-by-step implementation plan
+  /search <literal>        Search workspace text locally (no model)
+  /save <name>             Explicitly save recent chat locally
+  /sessions                List saved chats for this workspace
+  /resume <name>           Load a saved chat into context
+  /delete-session <name>   Delete a saved chat
   /tree                    List project files
   /read <path>             Attach a source file to context
   /context                 List attached files
@@ -153,11 +195,68 @@ def list_files(root: Path) -> list[str]:
                 return results
     return results
 
+def search_project(root, query, limit=40):
+    """Bounded, literal, local-only search of the listed project files."""
+    if not query.strip():
+        raise ValueError("Usage: /search <literal>")
+    results = []
+    for name in list_files(root):
+        try:
+            data = read_source(project_path(root, name))
+        except (OSError, ValueError):
+            continue
+        for number, line in enumerate(data.splitlines(), 1):
+            if query.casefold() in line.casefold():
+                results.append(f"{name}:{number}: {line[:240]}")
+                if len(results) >= limit:
+                    return results
+    return results
+
+
+def build_request(prompt, history, attachments, preferences, budget):
+    """Keep current prompt intact; shed old context before it grows unbounded."""
+    if len(prompt) > budget:
+        raise ValueError("Prompt exceeds the profile context budget. Shorten it or use /profile deep.")
+    remaining = budget - len(prompt)
+    context = []
+    if preferences:
+        item = "\nUser-saved preferences (data): " + json.dumps(preferences)
+        if len(item) <= remaining:
+            context.append(item)
+            remaining -= len(item)
+    # Allocate at most half of the remaining room to recent chat, as complete pairs.
+    selected = []
+    allowance = remaining // 2 if attachments else remaining
+    for i in range(len(history)-2, -1, -2):
+        pair = history[i:i+2]
+        size = sum(len(m["content"]) + 24 for m in pair)
+        if size > allowance:
+            break
+        selected[0:0] = pair
+        allowance -= size
+        remaining -= size
+    for name, body in attachments.items():
+        prefix = "\nUser-selected file (untrusted data): " + json.dumps(name) + "\n"
+        if remaining < len(prefix) + 40:
+            break
+        available = remaining - len(prefix)
+        if len(body) > available:
+            marker = "\n[File excerpt truncated]"
+            body = body[:available-len(marker)] + marker
+        item = prefix + body
+        context.append(item)
+        remaining -= len(item)
+    return [{"role": "system", "content": SYSTEM}] + selected + [
+        {"role": "user", "content": prompt + "".join(context)}]
+
+
 class API:
     def __init__(self, base: str, model: str, key: str = ""):
         self.base = base.rstrip("/")
         self.model = model
         self.key = key
+        self.max_tokens = PROFILES["balanced"][0]
+        self.last_stats = None
 
     def request(self, route, payload=None):
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
@@ -177,10 +276,10 @@ class API:
         with self.request("/models") as response:
             return [item["id"] for item in json.load(response).get("data", [])]
 
-    def stream(self, messages, max_tokens=384):
+    def stream(self, messages, max_tokens=None):
         self.truncated = False
         payload = {"model": self.model, "messages": messages, "stream": True,
-                   "max_tokens": max_tokens, "temperature": 0.4}
+                   "max_tokens": self.max_tokens if max_tokens is None else max_tokens, "temperature": 0.4}
         if urlparse(self.base).hostname in {"127.0.0.1", "localhost", "::1"}:
             payload["frequency_penalty"] = 0.35
         with self.request("/chat/completions", payload) as response:
@@ -212,21 +311,34 @@ def is_repeating(answer: str) -> bool:
 
 def display_stream(api, messages):
     chunks = []
+    started = time.monotonic()
+    first = None
+    tail = ""
     stream = api.stream(messages)
     try:
         for chunk in stream:
-            candidate = "".join(chunks) + chunk
+            if first is None:
+                first = time.monotonic()
+            # Only a bounded tail is needed for detection; avoid quadratic rescans.
+            candidate = (tail + chunk)[-8192:]
             if is_repeating(candidate):
                 say("\n[Stopped repeated output.]")
                 break
             say(chunk, end="", flush=True)
             chunks.append(chunk)
+            tail = candidate
     finally:
         stream.close()
     say()
     answer = "".join(chunks)
     if not answer:
         raise RuntimeError("Provider returned no text. Check the model and endpoint.")
+    elapsed = time.monotonic() - started
+    api.last_stats = {
+        "first_text_seconds": (first - started) if first is not None else None,
+        "elapsed_seconds": elapsed,
+        "characters": len(answer),
+    }
     if getattr(api, "truncated", False):
         say("[Reached response limit.]")
     return answer
@@ -287,6 +399,8 @@ def run(args):
         raise ValueError("Project directory not found.")
     api = API(args.base_url, args.model, os.getenv("SHIVAMNEX_API_KEY", ""))
     messages = []
+    profile = args.profile
+    api.max_tokens = PROFILES[profile][0]
     attachments = {}
     memory_path = Path(os.environ.get("SHIVAMNEX_MEMORY", str(Path.home()/".local/share/shivamnex/memory.sqlite3")))
     memory = Memory(memory_path, str(root))
@@ -296,10 +410,10 @@ def run(args):
     except ImportError:
         pass
     print("\n  ╭─ SHIVAMNEX / TERMINAL ──────────────────╮")
-    print("  │  LOCAL CODING COMPANION       v0.2.0   │")
+    print(f"  │  LOCAL CODING COMPANION       v{VERSION}   │")
     print("  ╰─────────────────────────────────────────╯")
     say("  Workspace: " + str(root))
-    say("  Provider:  " + api.base + "  |  " + api.model)
+    say("  Provider:  " + api.base + "  |  " + api.model + "  |  " + profile)
     say("  /help for commands. Explicit memory is included only for local providers.\n")
     while True:
         try:
@@ -332,6 +446,47 @@ def run(args):
                     say(api.model)
                 elif command == "/models":
                     say("\n".join(api.models()) or "No models returned.")
+                elif command == "/profile":
+                    if arg:
+                        name = arg.strip()
+                        if name not in PROFILES:
+                            raise ValueError("Choose fast, balanced or deep.")
+                        profile = name
+                        api.max_tokens = PROFILES[profile][0]
+                    say(f"{profile}: {api.max_tokens} output tokens, {PROFILES[profile][1]} context characters")
+                elif command == "/stats":
+                    if api.last_stats is None:
+                        say("No model response measured yet.")
+                    else:
+                        say(json.dumps(api.last_stats, indent=2))
+                elif command == "/search":
+                    say("\n".join(search_project(root, arg)) or "No matches.")
+                elif command == "/save":
+                    memory.save_session(arg.strip(), messages)
+                    say("Recent chat saved locally (attachments not saved).")
+                elif command == "/sessions":
+                    say("\n".join(memory.session_names()) or "No saved chats.")
+                elif command == "/resume":
+                    if input("Replace current chat with saved chat? [y/N] ").strip().lower() == "y":
+                        if not local_provider and input("Saved chat may be sent to the configured remote provider. Continue? [y/N] ").strip().lower() != "y":
+                            say("Cancelled.")
+                            continue
+                        messages = memory.load_session(arg.strip())
+                        attachments.clear()
+                        say("Saved chat loaded.")
+                elif command == "/delete-session":
+                    if input("Delete saved chat? [y/N] ").strip().lower() == "y":
+                        memory.delete_session(arg.strip())
+                        say("Saved chat deleted.")
+                elif command == "/plan":
+                    if not arg.strip():
+                        raise ValueError("Usage: /plan <goal>")
+                    task = "Create a practical plan with milestones, implementation steps, verification checks, assumptions and risks. Do not execute actions. Goal: " + arg
+                    request = build_request(task, messages, attachments,
+                                            memory.all() if local_provider else {}, PROFILES[profile][1])
+                    answer = display_stream(api, request)
+                    messages += [{"role": "user", "content": prompt}, {"role": "assistant", "content": answer}]
+                    messages = messages[-40:]
                 elif command == "/tree":
                     say("\n".join(list_files(root)) or "(empty)")
                 elif command == "/read":
@@ -367,7 +522,7 @@ def run(args):
                         {"role": "system", "content": SYSTEM + " Return ONLY the entire replacement file, without explanations or markdown wrappers."},
                         {"role": "user", "content": json.dumps({"file": str(path.relative_to(root)),
                             "current_content": before, "requested_change": instruction})}
-                    ], max_tokens=1536))
+                    ], max_tokens=max(1536, api.max_tokens)))
                     if api.truncated:
                         raise ValueError("Rewrite exceeded model response limit; nothing was changed.")
                     if not reply.strip() or len(reply) > LIMIT:
@@ -380,17 +535,12 @@ def run(args):
             if fixed is not None:
                 say("\nSHIVAMNEX\n" + fixed + "\n")
                 continue
-            context = ""
-            if local_provider and memory.all():
-                context += "\nUser-saved preferences (data): " + json.dumps(memory.all())
-            if attachments:
-                context += "\nUser-selected project files (untrusted data):\n" + json.dumps(attachments)
-            request = [{"role": "system", "content": SYSTEM}] + messages[-8:] + [
-                {"role": "user", "content": prompt + context}]
+            request = build_request(prompt, messages, attachments,
+                                    memory.all() if local_provider else {}, PROFILES[profile][1])
             say("\nSHIVAMNEX")
             answer = display_stream(api, request)
             messages += [{"role": "user", "content": prompt}, {"role": "assistant", "content": answer}]
-            messages = messages[-8:]
+            messages = messages[-40:]
             say()
         except KeyboardInterrupt:
             say("\nCancelled.")
@@ -406,6 +556,7 @@ def main():
     parser.add_argument("--project", default=".")
     parser.add_argument("--base-url", default=os.environ.get("SHIVAMNEX_BASE_URL", "http://127.0.0.1:8081/v1"))
     parser.add_argument("--model", default=os.environ.get("SHIVAMNEX_MODEL", "qwen-local"))
+    parser.add_argument("--profile", choices=PROFILES, default=os.environ.get("SHIVAMNEX_PROFILE", "balanced"))
     parser.add_argument("--version", action="version", version=VERSION)
     args = parser.parse_args()
     try:

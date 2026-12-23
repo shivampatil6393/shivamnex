@@ -21,7 +21,10 @@ if [[ -z "$server" ]]; then
   server="$(find "$home/engine" -type f -name llama-server -print -quit)"
 fi
 [[ -n "$server" && -x "$server" ]] || { echo "Could not find an executable llama-server."; exit 1; }
-model="$home/qwen2.5-0.5b-instruct-q4_0.gguf"
+model="${SHIVAMNEX_MODEL_FILE:-$home/qwen2.5-0.5b-instruct-q4_0.gguf}"
+if [[ -n "${SHIVAMNEX_MODEL_FILE:-}" ]]; then
+  [[ -f "$model" ]] || { echo "Configured GGUF model not found: $model"; exit 1; }
+else
 expected=7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed
 if ! printf '%s  %s\n' "$expected" "$model" | sha256sum --check --status; then
   echo "Downloading Qwen2.5 0.5B Instruct (~429 MB, once only)..."
@@ -29,12 +32,20 @@ if ! printf '%s  %s\n' "$expected" "$model" | sha256sum --check --status; then
   printf '%s  %s\n' "$expected" "$model.part" | sha256sum --check
   mv "$model.part" "$model"
 fi
+fi
 if curl -fsS --max-time 2 http://127.0.0.1:8081/health >/dev/null 2>&1; then
   echo "Port 8081 is already used by a server. Stop it before launching this script."
   exit 1
 fi
-echo "Starting local Qwen inference..."
-"$server" -m "$model" --host 127.0.0.1 --port 8081 --alias qwen-local -c 4096 --repeat-penalty 1.15 >"$home/server.log" 2>&1 &
+threads="${SHIVAMNEX_THREADS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
+ctx="${SHIVAMNEX_CONTEXT:-4096}"
+gpu="${SHIVAMNEX_GPU_LAYERS:-0}"
+for value in "$threads" "$ctx" "$gpu"; do
+  [[ "$value" =~ ^[0-9]+$ ]] || { echo "Thread, context and GPU settings must be nonnegative integers."; exit 1; }
+done
+[[ "$threads" -gt 0 && "$ctx" -ge 1024 ]] || { echo "Use at least one thread and 1024 context tokens."; exit 1; }
+echo "Starting local inference (threads=$threads, context=$ctx, GPU layers=$gpu)..."
+"$server" -m "$model" --host 127.0.0.1 --port 8081 --alias qwen-local -c "$ctx" -t "$threads" -ngl "$gpu" --repeat-penalty 1.15 >"$home/server.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
 for i in $(seq 1 120); do
@@ -42,7 +53,7 @@ for i in $(seq 1 120); do
     echo "Server stopped. See $home/server.log"; tail -n 20 "$home/server.log"; exit 1
   fi
   if curl -fsS --max-time 2 http://127.0.0.1:8081/health >/dev/null 2>&1; then
-    env -u SHIVAMNEX_API_KEY python3 "$root/shivamnex.py" --base-url http://127.0.0.1:8081/v1 --model qwen-local "$@"
+    env -u SHIVAMNEX_API_KEY SHIVAMNEX_PROFILE="${SHIVAMNEX_PROFILE:-fast}" python3 "$root/shivamnex.py" --base-url http://127.0.0.1:8081/v1 --model qwen-local "$@"
     exit $?
   fi
   sleep 1
