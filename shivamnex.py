@@ -18,7 +18,7 @@ import urllib.request
 from urllib.parse import urlparse
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 PROFILES = {
     "fast": (256, 6_000),
     "balanced": (768, 10_000),

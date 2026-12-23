@@ -2,6 +2,16 @@
 # Download a small public model, start a local CPU inference server, and run the CLI.
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+entry="shivamnex.py"
+if [[ "${1:-}" == "--hardware" ]]; then
+  entry="hardware.py"
+  shift
+fi
+python_bin="${SHIVAMNEX_PYTHON:-python3}"
+command -v "$python_bin" >/dev/null || { echo "Python executable not found: $python_bin"; exit 1; }
+if [[ "$entry" == hardware.py ]]; then
+  "$python_bin" -c 'import serial' || { echo "Install requirements-hardware.txt in the selected Python environment."; exit 1; }
+fi
 home="${SHIVAMNEX_LOCAL_DIR:-$HOME/shivamnex-ai}"
 mkdir -p "$home"
 for cmd in curl python3 tar sha256sum; do
@@ -53,7 +63,7 @@ for i in $(seq 1 120); do
     echo "Server stopped. See $home/server.log"; tail -n 20 "$home/server.log"; exit 1
   fi
   if curl -fsS --max-time 2 http://127.0.0.1:8081/health >/dev/null 2>&1; then
-    env -u SHIVAMNEX_API_KEY SHIVAMNEX_PROFILE="${SHIVAMNEX_PROFILE:-fast}" python3 "$root/shivamnex.py" --base-url http://127.0.0.1:8081/v1 --model qwen-local "$@"
+    env -u SHIVAMNEX_API_KEY SHIVAMNEX_PROFILE="${SHIVAMNEX_PROFILE:-fast}" "$python_bin" "$root/$entry" --base-url http://127.0.0.1:8081/v1 --model qwen-local "$@"
     exit $?
   fi
   sleep 1

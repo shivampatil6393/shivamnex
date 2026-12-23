@@ -1,7 +1,7 @@
 # ShivamNex
 An original, lightweight Claude-Code-inspired coding assistant for Linux terminals. Uses your own model through an OpenAI-compatible chat endpoint. No subscription, dependency or cloud account is required by this client; providers may have their own costs and terms.
 
-## Ubuntu quick start (v0.3)
+## Ubuntu quick start (v0.4)
 No Ollama, account, or API key required. On Ubuntu x64 with Python 3.9+, curl, tar and sha256sum:
 
 ```bash
@@ -64,3 +64,53 @@ python3 -m unittest discover -s tests -v
 
 ## Project source
 https://github.com/shivampatil6393/shivamnex
+
+## Ultra hardware console (ESP32 + OLED)
+
+An original hardware companion inspired by the status-driven desktop design documented in [OpenUltron](https://github.com/Open-Ultron/OpenUltron). No OpenUltron code or assets are copied. This console uses the PC for model inference and the ESP32 for a USB-only control panel. It does not run model-generated shell commands, emulate a keyboard, or take control of other programs.
+
+### Wiring
+
+| Module | ESP32 |
+| --- | --- |
+| SSD1306 I2C OLED VCC/GND | 3.3V/GND |
+| OLED SDA/SCL | GPIO 21 / GPIO 22 |
+| Active-low push button | GPIO 27 to GND (internal pull-up) |
+| Optional low-current passive piezo | GPIO 25 and GND |
+
+Use a 3.3V-compatible button module. For a buzzer module that needs more current, use its proper driver circuit; do not connect an inductive or high-current load directly to a GPIO.
+
+### Firmware
+
+In Arduino IDE, select the ESP32 Dev Module, install Adafruit GFX and Adafruit SSD1306, then open and upload `firmware/ShivamNexUltra/ShivamNexUltra.ino`. Select your actual board's serial port. Close the serial monitor before running the PC bridge.
+
+### Ubuntu
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-hardware.txt
+ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null
+SHIVAMNEX_PYTHON="$VIRTUAL_ENV/bin/python" bash local.sh --hardware --port /dev/ttyUSB0
+```
+
+Replace the port with the actual device. If Linux denies access, verify your serial group membership (usually dialout) and log in again after any authorized change. The launcher starts the existing local model engine and stops it when you exit.
+
+On Windows, or if a compatible local model server is already running, use:
+
+```powershell
+python -m pip install -r requirements-hardware.txt
+python hardware.py --port COM22 --base-url http://127.0.0.1:11434/v1 --model YOUR_INSTALLED_MODEL
+```
+
+Replace the example port and model name with your actual port and a model installed in the running local server. The bridge only accepts a loopback HTTP provider.
+
+### Operation
+
+1. Type `ask Explain NLP` or `plan Build a study timetable` at the PC's Ultra prompt.
+2. The OLED shows ARMED. Tap the physical button (or type /start) to begin the one-shot prepared task.
+3. The OLED displays THINKING, STREAMING, and DONE with generated character count. A passive buzzer sounds on completion.
+4. Hold the button for at least 800 ms and release to cancel or disarm. While idle, hold it to toggle Fast, Balanced and Deep.
+5. Type /result to redisplay the last generated answer; /status reports current state. /exit disconnects.
+
+Cancellation is cooperative: it is checked when the model yields a chunk, and a stalled provider may take until its HTTP timeout to release the connection. The hardware console is independent of the existing CLI and does not share its conversation history. Voice recognition, speaker verification, cloud fallback, and GUI automation are not implemented in this release. Firmware installation and physical hardware validation are required on your PC.
