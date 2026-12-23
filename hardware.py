@@ -31,6 +31,19 @@ def parse_event(data):
     return {b"HELLO": "HELLO", b"PRESS": "PRESS", b"HOLD": "HOLD"}.get(data.strip())
 
 
+class DesktopPort:
+    """No physical serial device: the same console runs from the PC keyboard."""
+    def write(self, data):
+        return len(data)
+
+    def read_until(self, expected, size):
+        time.sleep(0.2)
+        return b""
+
+    def close(self):
+        pass
+
+
 class Console:
     def __init__(self, port, api, profile="fast", voice=None, wake_model=None, voice_challenge=False):
         self.port, self.api, self.mode = port, api, profile
@@ -277,8 +290,8 @@ class Console:
     def run(self):
         listener = threading.Thread(target=self.listen, daemon=True)
         listener.start()
-        say("ShivamNex Ultra / ESP32 connected")
-        say("ask <question> or plan <goal> to arm; tap button to start.")
+        say("ShivamNex Ultra / desktop mode" if isinstance(self.port, DesktopPort) else "ShivamNex Ultra / ESP32 connected")
+        say("ask <question> or plan <goal> to arm; type /start or tap a connected ESP32.")
         say("Hold button to cancel/disarm or cycle mode when idle.")
         say("/start, /cancel, /result, /status, /exit also work on PC.")
         say("/enroll, /voice, /wake, /voice-reset, /speak, /devices, /mic-test, /desktop <action>, /cloud on|off")
@@ -297,7 +310,7 @@ class Console:
                     self.local_service(line)
                 elif line == "/status":
                     route = "cloud preferred" if getattr(self.api, "enabled", False) else "local only"
-                    heartbeat = "awaiting HELLO" if self.last_hello is None else f"ESP heartbeat {time.monotonic()-self.last_hello:.1f}s ago"
+                    heartbeat = "desktop mode" if isinstance(self.port, DesktopPort) else ("awaiting HELLO" if self.last_hello is None else f"ESP heartbeat {time.monotonic()-self.last_hello:.1f}s ago")
                     say(f"{self.state} | {self.mode} | {self.count} characters | {route} | {heartbeat}")
                 elif line.startswith(("ask ", "plan ")):
                     kind, goal = line.split(" ", 1)
@@ -320,7 +333,9 @@ class Console:
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--version", action="version", version=VERSION)
-    p.add_argument("--port", required=True, help="Serial port (e.g. COM22 or /dev/ttyUSB0)")
+    connection = p.add_mutually_exclusive_group(required=True)
+    connection.add_argument("--port", help="Serial port (COM22, /dev/ttyUSB0 or /dev/cu.usbserial-...)")
+    connection.add_argument("--no-esp", action="store_true", help="Run the desktop console without hardware")
     p.add_argument("--base-url", default=os.getenv("SHIVAMNEX_BASE_URL", "http://127.0.0.1:8081/v1"))
     p.add_argument("--model", default=os.getenv("SHIVAMNEX_MODEL", "qwen-local"))
     p.add_argument("--profile", choices=MODES, default=os.getenv("SHIVAMNEX_PROFILE", "fast"))
@@ -336,10 +351,6 @@ def main():
     url = urlparse(a.base_url)
     if url.scheme != "http" or url.hostname not in {"127.0.0.1", "localhost", "::1"} or url.username or url.password:
         p.error("Hardware console accepts only a local HTTP provider.")
-    try:
-        import serial
-    except ImportError:
-        p.error("Install pyserial: python3 -m pip install pyserial (prefer a virtual environment)")
     cloud = None
     if a.cloud_url or a.cloud_model:
         try:
@@ -354,10 +365,17 @@ def main():
     except ValueError as exc:
         p.error(str(exc))
     router = Router(primary, cloud, backup)
-    try:
-        port = SerialLink(serial.Serial, a.port)
-    except OSError:
-        p.error("Cannot open selected serial port. Run diagnostics.py to list ports.")
+    if a.no_esp:
+        port = DesktopPort()
+    else:
+        try:
+            import serial
+        except ImportError:
+            p.error("Install requirements-hardware.txt in your Python environment.")
+        try:
+            port = SerialLink(serial.Serial, a.port)
+        except OSError:
+            p.error("Cannot open selected serial port. Run diagnostics.py to list ports.")
     Console(port, router, a.profile, Voice(a.whisper_model, device=a.mic_device),
             a.wake_model, a.voice_challenge).run()
 

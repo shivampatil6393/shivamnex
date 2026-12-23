@@ -238,8 +238,28 @@ def desktop_command(name, platform=None, which=shutil.which):
             "unmute volume": ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"],
         }
     elif plat == "win32":
-        root = Path(os.getenv("SystemRoot", r"C:\Windows")) / "System32"
-        apps = {"open calculator": [str(root/"calc.exe")], "open text editor": [str(root/"notepad.exe")]}
+        root = Path(os.getenv("SystemRoot", r"C:\Windows"))
+        apps = {"open calculator": [str(root/"System32"/"calc.exe")],
+                "open text editor": [str(root/"System32"/"notepad.exe")],
+                "open files": [str(root/"explorer.exe")]}
+        media = {"volume up": 0xAF, "volume down": 0xAE, "toggle mute": 0xAD,
+                 "media play pause": 0xB3, "media next": 0xB0, "media previous": 0xB1}
+        action = name.strip().casefold()
+        if action in media:
+            return ["__windows_media_key__", str(media[action])]
+    elif plat == "darwin":
+        apps = {
+            "open calculator": ["/usr/bin/open", "-a", "Calculator"],
+            "open text editor": ["/usr/bin/open", "-a", "TextEdit"],
+            "open files": ["/usr/bin/open", "-a", "Finder"],
+            "volume up": ["/usr/bin/osascript", "-e", "set v to output volume of (get volume settings)\nif v < 95 then\nset volume output volume (v + 5)\nelse\nset volume output volume 100\nend if"],
+            "volume down": ["/usr/bin/osascript", "-e", "set v to output volume of (get volume settings)\nif v > 5 then\nset volume output volume (v - 5)\nelse\nset volume output volume 0\nend if"],
+            "mute volume": ["/usr/bin/osascript", "-e", "set volume with output muted"],
+            "unmute volume": ["/usr/bin/osascript", "-e", "set volume without output muted"],
+            "media play pause": ["/usr/bin/osascript", "-e", 'tell application "Music" to playpause'],
+            "media next": ["/usr/bin/osascript", "-e", 'tell application "Music" to next track'],
+            "media previous": ["/usr/bin/osascript", "-e", 'tell application "Music" to previous track'],
+        }
     else:
         apps = {}
     argv = apps.get(name.strip().casefold())
@@ -254,11 +274,19 @@ def desktop_command(name, platform=None, which=shutil.which):
 def desktop_action(name, confirm=input):
     argv = desktop_command(name)
     if argv is None:
-        raise ValueError("Unknown action. Use open calculator, open text editor, open files, media play pause/next/previous, volume up/down, mute/unmute volume.")
+        raise ValueError("Unknown action. Use open calculator, open text editor, open files, media play pause/next/previous, volume up/down, mute/unmute volume (Windows: toggle mute).")
     if confirm(f"Run desktop action '{name}'? Type YES: ").strip() != "YES":
         say("Cancelled.")
         return False
-    if name.strip().casefold().startswith("open "):
+    if argv[0] == "__windows_media_key__":
+        # Only fixed multimedia virtual keys. No text injection or arbitrary key input.
+        if sys.platform != "win32" or int(argv[1]) not in {0xAF, 0xAE, 0xAD, 0xB3, 0xB0, 0xB1}:
+            raise ValueError("Unsupported multimedia action.")
+        import ctypes
+        key = int(argv[1])
+        ctypes.windll.user32.keybd_event(key, 0, 0, 0)
+        ctypes.windll.user32.keybd_event(key, 0, 2, 0)
+    elif name.strip().casefold().startswith("open "):
         subprocess.Popen(argv, shell=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         subprocess.run(argv, shell=False, check=True, timeout=5,

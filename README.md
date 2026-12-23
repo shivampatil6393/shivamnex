@@ -1,7 +1,66 @@
 # ShivamNex
 An original, lightweight Claude-Code-inspired coding assistant for Linux terminals. Uses your own model through an OpenAI-compatible chat endpoint. No subscription, dependency or cloud account is required by this client; providers may have their own costs and terms.
 
-## Ubuntu quick start (v0.6)
+## Cross-platform quick start (v0.7)
+
+The Python launcher is shared across Linux, Windows and macOS (Python 3.10–3.12 recommended). Install a compatible local inference provider separately for your OS, for example [Ollama](https://ollama.com/download) with the model you choose to pull. The default example assumes a running Ollama server on port 11434 and a downloaded `qwen2.5:3b`. You may point it to your own existing server and exact model using `--base-url` and `--model`. The portable launcher does not download executable runtimes or models automatically.
+
+**Linux/macOS**:
+
+```bash
+git clone https://github.com/shivampatil6393/shivamnex.git
+cd shivamnex
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-hardware.txt
+ollama pull qwen2.5:3b
+python portable.py --desktop
+# Or connect ESP32 and allow unique USB port detection:
+python portable.py --hardware --port auto
+```
+
+**Windows PowerShell** (no activation required):
+
+```powershell
+git clone https://github.com/shivampatil6393/shivamnex.git
+cd shivamnex
+py -3 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-hardware.txt
+ollama pull qwen2.5:3b
+.venv\Scripts\python.exe portable.py --desktop
+# Or connect ESP32:
+.venv\Scripts\python.exe portable.py --hardware --port auto
+```
+
+Start Ollama separately if not already running. Use the exact serial port from `diagnostics.py` when automatic detection sees zero or multiple USB devices. Typical ports are `/dev/ttyUSB0` or `/dev/ttyACM0` (Linux), `COM22` (Windows), and `/dev/cu.usbserial-...` or `/dev/cu.usbmodem-...` (macOS). USB-UART chip drivers, permissions and firmware upload must be installed/configured for the actual hardware. On Linux a serial group may be required; on macOS use the callout device (/dev/cu.*). Do not use sudo to run the assistant.
+
+| Command | Mode |
+| --- | --- |
+| `python portable.py` | Existing full terminal coding assistant |
+| `python portable.py --desktop` | Ultra voice, desktop and model console without an ESP32 |
+| `python portable.py --hardware --port auto` | Ultra with a unique connected USB serial device |
+| `python portable.py --hardware --port COM22` | Explicit hardware port |
+
+For an already installed llama.cpp executable and trusted GGUF file, the launcher can start and stop its own server on any OS:
+```text
+python portable.py --desktop --llama-server /path/to/llama-server --gguf "/path/to/model.gguf" --threads 4 --context 4096
+```
+
+On Windows use the full path to llama-server.exe if needed. Set GPU layers only when using a compatible GPU build; CPU is the default. Linux's legacy `bash local.sh` still supports the previously documented automatic CPU-runtime download.
+
+### Cross-platform optional capabilities
+
+Install `requirements-voice.txt` in the virtual environment for voice, or `requirements-wake.txt` for the optional wake-word detector if compatible wheels are available for your OS/architecture. Apple Silicon and some Windows/Python combinations may need a compatible ONNX/audio stack; the core text and hardware console does not require those dependencies. Follow the v0.5/v0.6 model download steps below, then append `--whisper-model models/whisper-tiny` (and optionally `--wake-model PATH_TO_ONNX`) to the portable launch command. Linux may need PortAudio/eSpeak system packages, Windows uses the system speech engine, and macOS may require microphone permissions in System Settings and an appropriate local speech backend. Windows filesystem access permissions protect the voice profile; POSIX chmod is not an ACL on Windows.
+
+| Desktop action | Linux | Windows | macOS |
+| --- | --- | --- | --- |
+| Calculator, text editor, file manager | GNOME apps | Built-in apps | Calculator, TextEdit, Finder |
+| Volume controls | wpctl | Fixed multimedia keys (toggle mute) | System volume |
+| Media playback controls | playerctl | Fixed multimedia keys | Music app via fixed AppleScript |
+
+All desktop actions require typed YES confirmation; OS tools must be available, and macOS may prompt for permission to control Music. No arbitrary keys, shell commands or model-generated actions are accepted. A cross-platform GitHub Actions matrix is included for dependency-free unit tests on Windows, Linux and macOS, but physical hardware, model runtime and optional audio dependencies still need actual testing on each target OS.
+
+## Ubuntu quick start (v0.7)
 No Ollama, account, or API key required. On Ubuntu x64 with Python 3.9+, curl, tar and sha256sum:
 
 ```bash

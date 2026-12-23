@@ -15,7 +15,7 @@ PACKAGES = ("serial", "sounddevice", "numpy", "faster_whisper", "resemblyzer",
 
 def port_list():
     from serial.tools import list_ports
-    return [{"port": p.device, "description": p.description} for p in list_ports.comports()]
+    return [{"port": p.device, "description": p.description, "usb": p.vid is not None} for p in list_ports.comports()]
 
 
 def microphone_list():

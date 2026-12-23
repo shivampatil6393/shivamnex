@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Download a small public model, start a local CPU inference server, and run the CLI.
 set -euo pipefail
+if [[ "$(uname -s)" != Linux ]]; then
+  echo "Use python portable.py on Windows or macOS (see README)."
+  exit 1
+fi
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 entry="shivamnex.py"
 if [[ "${1:-}" == "--hardware" ]]; then

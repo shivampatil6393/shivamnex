@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -46,15 +47,19 @@ class Tests(unittest.TestCase):
             for path in ("../file", "/etc/passwd", ".env", ".git/config", "private.key"):
                 with self.assertRaises(ValueError):
                     shivamnex.project_path(root, path)
-            (root / "escape").symlink_to("/tmp")
-            with self.assertRaises(ValueError):
-                shivamnex.project_path(root, "escape/file")
+            try:
+                (root / "escape").symlink_to(Path(tempfile.gettempdir()), target_is_directory=True)
+            except OSError:
+                pass  # Windows developer mode / symlink privilege may be unavailable.
+            else:
+                with self.assertRaises(ValueError):
+                    shivamnex.project_path(root, "escape/file")
 
     def test_edit_decline_and_accept(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
             path = root / "main.py"
-            path.write_text("old\n")
+            path.write_bytes(b"old\n")
             with contextlib.redirect_stdout(io.StringIO()), patch("builtins.input", return_value="n"):
                 shivamnex.write_reviewed(path, "old\n", "new\n", root)
             self.assertEqual(path.read_text(), "old\n")
@@ -118,7 +123,8 @@ class Tests(unittest.TestCase):
             m.forget("language")
             self.assertEqual(m.all(), {})
             m.close()
-            self.assertEqual(db.stat().st_mode & 0o777, 0o600)
+            if os.name != "nt":
+                self.assertEqual(db.stat().st_mode & 0o777, 0o600)
 
     def test_repetition(self):
         self.assertTrue(shivamnex.is_repeating("Develop the chatbot. Develop the chatbot. Develop the chatbot."))

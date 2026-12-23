@@ -18,7 +18,7 @@ import urllib.request
 from urllib.parse import urlparse
 from pathlib import Path
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 PROFILES = {
     "fast": (256, 6_000),
     "balanced": (768, 10_000),
@@ -383,7 +383,7 @@ def write_reviewed(path, before, after, root):
     if not path.parent.is_dir():
         raise ValueError("Parent directory does not exist.")
     old_mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="", dir=path.parent, delete=False) as tmp:
         temp_path = Path(tmp.name)
         tmp.write(after)
     try:
