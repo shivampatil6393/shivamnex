@@ -1,3 +1,4 @@
+import {listDirectModels,streamDirect} from './provider-client.js';
 'use strict';
 const $=id=>document.getElementById(id);
 const modes={chat:['Assistant','What are we working on today?'],code:['Code studio','What are we building?'],think:['Deep thinking','What should we work through?'],create:['Creative lab','What should we create?']};
@@ -5,6 +6,10 @@ let state={provider:'ollama',model:'qwen2.5:3b',mode:'chat',theme:'dark',threads
 try{const saved=JSON.parse(localStorage.getItem('menitue-v2')||localStorage.getItem('shivamnex-v2')||'null');if(saved)state={...state,...saved};}catch{}
 if(!modes[state.mode])state.mode='chat';
 let files=[], controller=null, activeCard=0, toastTimer;
+let cloudMode=false, ready=false;
+const sessionKeys=Object.create(null);
+const providerNames={ollama:'Ollama · local',gateway:'FreeLLMAPI · local gateway',openai:'OpenAI',groq:'Groq',openrouter:'OpenRouter'};
+
 function save(){try{localStorage.setItem('menitue-v2',JSON.stringify(state));}catch{toast('Conversation storage is full.');}}
 function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4200);}
 function current(){return state.threads.find(t=>t.id===state.current);}
@@ -36,26 +41,30 @@ function renderFiles(){
   $('attachments').replaceChildren();$('attachments').hidden=!files.length;
   for(const f of files){const chip=document.createElement('div');chip.className='file-chip';chip.textContent=f.name;const b=document.createElement('button');b.textContent='×';b.setAttribute('aria-label','Remove '+f.name);b.onclick=()=>{files=files.filter(x=>x!==f);renderFiles();};chip.appendChild(b);$('attachments').appendChild(chip);}
 }
-async function listModels(provider, updateModal=false){
+async function listModels(provider, updateModal=false, key=updateModal?$('apiKey').value.trim():sessionKeys[provider]){
+  if(cloudMode&&!key){if(updateModal)$('connectionMessage').textContent='Enter your provider API key, then refresh models.';if(provider===state.provider){$('statusDot').classList.remove('connected');$('statusText').textContent='API key required';}return null;}
   if(updateModal)$('connectionMessage').textContent='Checking provider…';
   try{
-    const r=await fetch('api/models?provider='+encodeURIComponent(provider));const data=await r.json();if(!r.ok)throw new Error(data.error||'Provider unavailable');
-    if(updateModal){$('modelList').replaceChildren();for(const name of data.models){const o=document.createElement('option');o.value=name;$('modelList').appendChild(o);}$('connectionMessage').textContent=data.models.length?data.models.length+' model(s) found. Select or enter one.':'No models found. Install a model or enter its exact ID.';}
+    let models;
+    if(cloudMode)models=await listDirectModels(provider,key);
+    else {const r=await fetch('api/models?provider='+encodeURIComponent(provider));const data=await r.json();if(!r.ok)throw new Error(data.error||'Provider unavailable');models=data.models;}
+    if(updateModal&&$('provider').value===provider){$('modelList').replaceChildren();for(const name of models){const o=document.createElement('option');o.value=name;$('modelList').appendChild(o);}$('connectionMessage').textContent=models.length?models.length+' model(s) found. Select or enter one.':'No models found. Install a model or enter its exact ID.';}
     if(provider===state.provider){$('statusDot').classList.add('connected');$('statusText').textContent='Provider connected';}
-    return data.models;
+    if(updateModal&&$('provider').value===provider&&!$('model').value&&models.length)$('model').value=models[0];return models;
   }catch(error){if(updateModal)$('connectionMessage').textContent=error.message;if(provider===state.provider){$('statusDot').classList.remove('connected');$('statusText').textContent='Provider offline';}return null;}
 }
 function showConnection(){
-  $('provider').value=state.provider;$('model').value=state.model;$('settings').showModal();listModels(state.provider,true);
+  $('provider').value=state.provider;$('model').value=state.model;$('apiKey').value=sessionKeys[state.provider]||'';if(!$('settings').open)$('settings').showModal();listModels(state.provider,true);
 }
-function label(){const names={ollama:'Ollama',gateway:'Gateway',openai:'API'};$('modelLabel').textContent=(names[state.provider]||'Model')+' · '+state.model;}
+function label(){$('modelLabel').textContent=(providerNames[state.provider]||'Model')+(state.model?' · '+state.model:' · Connect');}
 function theme(){document.body.classList.toggle('light',state.theme==='light');}
 $('newChat').onclick=newChat;$('settingsBtn').onclick=showConnection;$('modelButton').onclick=showConnection;$('menu').onclick=()=>$('sidebar').classList.toggle('open');
 $('theme').onclick=()=>{state.theme=state.theme==='light'?'dark':'light';theme();save();};
-$('closeSettings').onclick=()=>$('settings').close();
+$('closeSettings').onclick=()=>{$('apiKey').value='';$('settings').close();};
 $('refreshModels').onclick=()=>listModels($('provider').value,true);
-$('provider').onchange=()=>{$('model').value=$('provider').value==='ollama'?'qwen2.5:3b':'';listModels($('provider').value,true);};
-$('config').onsubmit=e=>{e.preventDefault();state.provider=$('provider').value;state.model=$('model').value.trim();if(!state.model)return;label();save();$('settings').close();listModels(state.provider);};
+$('forgetKey').onclick=()=>{delete sessionKeys[$('provider').value];$('apiKey').value='';$('connectionMessage').textContent='Key removed from this session.';if($('provider').value===state.provider){$('statusDot').classList.remove('connected');$('statusText').textContent='API key required';}};
+$('provider').onchange=()=>{$('model').value=$('provider').value==='ollama'?'qwen2.5:3b':'';$('apiKey').value=sessionKeys[$('provider').value]||'';$('modelList').replaceChildren();listModels($('provider').value,true);};
+$('config').onsubmit=e=>{e.preventDefault();const selected=$('provider').value, model=$('model').value.trim(), key=$('apiKey').value.trim();if(!model)return;if(cloudMode&&!key){$('connectionMessage').textContent='An API key is required for cloud chat.';return;}if(cloudMode)sessionKeys[selected]=key;if(cloudMode&&selected==='openrouter'&&!model.endsWith(':free')){$('connectionMessage').textContent='Choose an OpenRouter free model ending in :free.';return;}state.provider=selected;state.model=model;$('apiKey').value='';label();save();$('settings').close();listModels(state.provider);};
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{setMode(b.dataset.mode);$('sidebar').classList.remove('open');});
 $('think').onclick=()=>setMode(state.mode==='think'?'chat':'think');
 $('attach').onclick=()=>$('file').click();
@@ -67,6 +76,8 @@ $('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.i
 $('composer').onsubmit=async e=>{
   e.preventDefault();
   if(controller){controller.abort();return;}
+  if(!ready)return toast('Connecting to the workspace…');
+  if(cloudMode&&(!sessionKeys[state.provider]||!state.model)){showConnection();return;}
   const text=$('prompt').value.trim();if(!text&&!files.length)return;
   let t=current();if(!t){t={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),title:(text||files[0].name).slice(0,48),mode:state.mode,messages:[]};state.threads.push(t);state.current=t.id;}
   const attached=files.map(f=>'\n\n--- Attached file: '+f.name+' ---\n'+f.text).join('');
@@ -77,7 +88,12 @@ $('composer').onsubmit=async e=>{
   const c=new AbortController();controller=c;$('send').textContent='■';$('send').setAttribute('aria-label','Stop generating');
   let failed=false;
   try{
-    const r=await fetch('api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:state.provider,model:state.model,mode:state.mode,messages:t.messages.slice(0,-1).filter(m=>!m.error).slice(-99).map(({role,content})=>({role,content}))}),signal:c.signal});
+    const chatMessages=t.messages.slice(0,-1).filter(m=>!m.error).slice(-99).map(({role,content})=>({role,content}));
+    if(cloudMode){
+      await streamDirect({provider:state.provider,key:sessionKeys[state.provider],model:state.model,mode:state.mode,messages:chatMessages,signal:c.signal,onToken:token=>{reply.content+=token;out.textContent=reply.content;$('messages').scrollTop=$('messages').scrollHeight;}});
+      if(!reply.content)throw new Error('The model returned no text.');
+    } else {
+    const r=await fetch('api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:state.provider,model:state.model,mode:state.mode,messages:chatMessages}),signal:c.signal});
     if(!r.ok){const info=await r.json().catch(()=>({}));throw new Error(info.error||'Request failed: '+r.status);}
     const reader=r.body.getReader();const decoder=new TextDecoder();let pending='';let done=false;
     function consume(line){if(!line.trim())return;const data=JSON.parse(line);if(data.error)throw new Error(data.error);if(data.token){reply.content+=data.token;out.textContent=reply.content;$('messages').scrollTop=$('messages').scrollHeight;}if(data.done)done=true;}
@@ -85,6 +101,7 @@ $('composer').onsubmit=async e=>{
     pending+=decoder.decode();if(pending)consume(pending);
     if(!reply.content)throw new Error('The model returned no text. Check your selected model.');
     if(!done)throw new Error('Response was interrupted.');
+    }
   }catch(err){failed=true;if(err.name==='AbortError'){reply.content=reply.content||'Response stopped.';}else{reply.content=(reply.content?reply.content+'\n\n':'')+'Connection issue: '+err.message;reply.error=true;}}
   finally{if(failed&&!reply.error&&reply.content==='Response stopped.')reply.error=true;controller=null;$('send').textContent='↑';$('send').setAttribute('aria-label','Send message');save();renderThread();}
 };
@@ -129,4 +146,27 @@ function renderCore(ms){
   requestAnimationFrame(renderCore);
 }
 requestAnimationFrame(renderCore);
-renderMode();renderFiles();renderThread();label();theme();listModels(state.provider);
+renderMode();renderFiles();renderThread();label();theme();
+(async()=>{
+  try{
+    let health;
+    const marker=await fetch('deployment.json',{cache:'no-store'}).catch(()=>null);
+    if(marker?.ok){
+      const config=await marker.json().catch(()=>null);
+      if(config?.mode==='github-pages')health={providers:['groq','openrouter'],cloud:true};
+    }
+    if(!health){const response=await fetch('api/health');if(!response.ok)throw new Error('Server unavailable');health=await response.json();}
+    cloudMode=Boolean(health.cloud);
+    $('provider').replaceChildren();
+    for(const id of health.providers){const option=document.createElement('option');option.value=id;option.textContent=providerNames[id]||id;$('provider').appendChild(option);}
+    if(!health.providers.includes(state.provider)){state.provider=health.providers[0];state.model=cloudMode?'':'qwen2.5:3b';}
+    $('keyLabel').hidden=!cloudMode;$('forgetKey').hidden=!cloudMode;
+    $('apiKey').required=cloudMode;
+    if(cloudMode){
+      $('connectionIntro').textContent='Connect your own Groq or OpenRouter API key to chat. Menitue is hosted on GitHub Pages.';
+      $('keyNote').textContent='Your API key stays in this page session and is sent directly to your selected provider over HTTPS. Never use a shared or unrestricted key. OpenRouter lists free models; Groq usage depends on your account limits. Refreshing the page forgets the key.';
+      $('model').placeholder='Select a model after refreshing';
+    }
+    ready=true;label();save();listModels(state.provider);
+  }catch{$('statusText').textContent='Server unavailable';toast('Could not connect to Menitue server.');}
+})();

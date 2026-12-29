@@ -6,7 +6,8 @@
 <meta name="theme-color" content="#090b10">
 <title>Menitue — your AI workspace</title>
 <link rel="stylesheet" href="style.css">
-<script src="app.js" defer></script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.groq.com https://openrouter.ai; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<script src="app.js" type="module"></script>
 </head>
 <body>
 <div class="shell">
@@ -53,12 +54,13 @@
 <dialog id="settings">
   <form id="config">
     <div class="modal-head"><h2>Connect to a model</h2><button type="button" id="closeSettings" class="icon-btn" aria-label="Close">×</button></div>
-    <p>Use your local Ollama model, FreeLLMAPI gateway, or configured OpenAI-compatible provider.</p>
+    <p id="connectionIntro">Use your local Ollama model, FreeLLMAPI gateway, or configured OpenAI-compatible provider.</p>
     <label>Provider<select id="provider"><option value="ollama">Ollama · local</option><option value="gateway">FreeLLMAPI · local gateway</option><option value="openai">OpenAI-compatible · server configured</option></select></label>
+    <label id="keyLabel" hidden>Provider API key<input id="apiKey" type="password" placeholder="Enter your own key" autocomplete="off" spellcheck="false"></label>
     <label>Model<input id="model" list="modelList" placeholder="qwen2.5:3b" required><datalist id="modelList"></datalist></label>
     <div id="connectionMessage" role="status"></div>
-    <div class="modal-actions"><button type="button" id="refreshModels" class="secondary">Refresh models</button><button type="submit" class="primary">Save connection</button></div>
-    <p class="small">Provider URLs and API keys are configured on the server, never saved in the browser.</p>
+    <div class="modal-actions"><button type="button" id="forgetKey" class="secondary" hidden>Forget key</button><button type="button" id="refreshModels" class="secondary">Refresh models</button><button type="submit" class="primary">Save connection</button></div>
+    <p class="small" id="keyNote">Provider URLs and API keys are configured on the server, never saved in the browser.</p>
   </form>
 </dialog>
 <div id="toast" role="status" class="toast" hidden></div>

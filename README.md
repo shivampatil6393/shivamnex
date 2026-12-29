@@ -41,4 +41,6 @@ The application is independently implemented and does not use third-party logos,
 
 ## Project scope
 
-This is a replacement web workspace, not the previous CLI. The original CLI is preserved in the repository backup branch. For hosted deployment, configure an appropriate authenticated backend; the included loopback server is intentionally local-only and not a public multi-user service.
+This is a replacement web workspace, not the previous CLI. The original CLI is preserved in the repository backup branch. ## GitHub Pages deployment
+
+Run `npm run build:pages` to generate the static website in `docs/`. The GitHub Pages publishing source is the main branch's /docs folder. The hosted website uses Groq or OpenRouter via the provider's browser-accessible HTTPS API, with a user-supplied key held in page memory only. No shared paid API credential, Render service, or backend is required. Use the free model list on OpenRouter; Groq usage depends on your account limits. The local server remains available for Ollama and local gateway use. Never commit an API key. For higher-security production use, prefer a privately authenticated server over client-side credentials.

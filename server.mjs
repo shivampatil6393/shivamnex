@@ -99,7 +99,7 @@ export function makeServer() {
         return;
       }
       if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed.' });
-      const files = { '/': ['index.html','text/html'], '/style.css': ['style.css','text/css'], '/app.js': ['app.js','text/javascript'] };
+      const files = { '/': ['index.html','text/html'], '/style.css': ['style.css','text/css'], '/app.js': ['app.js','text/javascript'], '/provider-client.js': ['provider-client.js','text/javascript'] };
       const spec = files[url.pathname];
       if (!spec) return json(res, 404, { error: 'Not found.' });
       res.writeHead(200, { 'Content-Type': spec[1] + '; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
@@ -116,3 +116,4 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const port = Number(process.env.PORT || 8788);
   makeServer().listen(port, '127.0.0.1', () => console.log('Menitue AI → http://127.0.0.1:' + port));
 }
+
