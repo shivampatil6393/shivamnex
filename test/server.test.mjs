@@ -22,7 +22,7 @@ test('local app, model discovery, both streaming adapters, validation and origin
   const app=makeServer();app.listen(0,'127.0.0.1');await once(app,'listening');
   const base='http://127.0.0.1:'+app.address().port;
   try{
-    assert.match(await (await fetch(base)).text(),/ShivamNex/);
+    assert.match(await (await fetch(base)).text(),/Menitue/);
     assert.equal((await fetch(base+'/app.js')).status,200);
     assert.equal((await fetch(base+'/style.css')).status,200);
     assert.equal((await fetch(base+'/api/health')).status,200);

@@ -2,10 +2,10 @@
 const $=id=>document.getElementById(id);
 const modes={chat:['Assistant','What are we working on today?'],code:['Code studio','What are we building?'],think:['Deep thinking','What should we work through?'],create:['Creative lab','What should we create?']};
 let state={provider:'ollama',model:'qwen2.5:3b',mode:'chat',theme:'dark',threads:[],current:null};
-try{const saved=JSON.parse(localStorage.getItem('shivamnex-v2')||'null');if(saved)state={...state,...saved};}catch{}
+try{const saved=JSON.parse(localStorage.getItem('menitue-v2')||localStorage.getItem('shivamnex-v2')||'null');if(saved)state={...state,...saved};}catch{}
 if(!modes[state.mode])state.mode='chat';
 let files=[], controller=null, activeCard=0, toastTimer;
-function save(){try{localStorage.setItem('shivamnex-v2',JSON.stringify(state));}catch{toast('Conversation storage is full.');}}
+function save(){try{localStorage.setItem('menitue-v2',JSON.stringify(state));}catch{toast('Conversation storage is full.');}}
 function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4200);}
 function current(){return state.threads.find(t=>t.id===state.current);}
 function renderMode(){document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.mode===state.mode));$('modeTitle').textContent=modes[state.mode][0];$('prompt').placeholder=modes[state.mode][1];$('think').classList.toggle('active',state.mode==='think');}

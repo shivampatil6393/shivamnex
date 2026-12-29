@@ -1,4 +1,4 @@
-# ShivamNex AI · v2
+# Menitue AI · v2
 
 An original, local-first AI workspace with a procedural 3D neural core, liquid-light typography, a curved interactive mode ribbon, and streaming conversations. No frontend build step or npm dependencies.
 

@@ -58,10 +58,10 @@ export function makeServer() {
           return json(res, 400, { error: 'Invalid model or conversation.' });
         }
         const presets = {
-          chat: 'You are ShivamNex, a helpful and honest AI assistant.',
-          code: 'You are ShivamNex, a careful software engineering assistant. Explain and test your approach.',
-          think: 'You are ShivamNex. Give a well-structured answer with concise reasoning and note uncertainties.',
-          create: 'You are ShivamNex, a creative collaborator. Offer original, useful ideas.'
+          chat: 'You are Menitue, a helpful and honest AI assistant.',
+          code: 'You are Menitue, a careful software engineering assistant. Explain and test your approach.',
+          think: 'You are Menitue. Give a well-structured answer with concise reasoning and note uncertainties.',
+          create: 'You are Menitue, a creative collaborator. Offer original, useful ideas.'
         };
         const messages = [{ role: 'system', content: presets[data.mode] || presets.chat }, ...data.messages];
         const controller = new AbortController();
@@ -114,5 +114,5 @@ export function makeServer() {
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 8788);
-  makeServer().listen(port, '127.0.0.1', () => console.log('ShivamNex AI → http://127.0.0.1:' + port));
+  makeServer().listen(port, '127.0.0.1', () => console.log('Menitue AI → http://127.0.0.1:' + port));
 }
