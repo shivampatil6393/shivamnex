@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090b10">
+<title>ShivamNex — your AI workspace</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="shell">
+  <aside id="sidebar" class="sidebar">
+    <a class="brand" href="./"><span class="brand-icon">✳</span><span>shivam<span class="accent">nex.</span></span></a>
+    <button id="newChat" class="new-chat"><span>＋</span> New conversation <kbd>⌘ K</kbd></button>
+    <div class="sidebar-label">Your workspace</div>
+    <nav class="nav"><button data-mode="chat" class="active"><span>◉</span> Assistant</button><button data-mode="code"><span>⌘</span> Code studio</button><button data-mode="think"><span>◇</span> Deep thinking</button><button data-mode="create"><span>✦</span> Creative lab</button></nav>
+    <div class="sidebar-label history-label">Conversations</div><div id="history" class="history"></div>
+    <div class="side-bottom"><button id="settingsBtn" class="nav-item"><span>⚙</span> Connection settings</button><div class="local"><span class="dot" id="statusDot"></span><span id="statusText">Connecting</span></div></div>
+  </aside>
+  <main>
+    <header class="top">
+      <button class="icon-btn mobile" id="menu" aria-label="Toggle sidebar">☰</button>
+      <div class="top-title"><span class="top-dot"></span> Workspace <span class="slash">/</span> <span id="modeTitle">Assistant</span></div>
+      <div class="top-actions"><button id="modelButton" class="model-button"><span class="model-light"></span><span id="modelLabel">Ollama</span><span>⌄</span></button><button id="theme" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">◐</button></div>
+    </header>
+    <section id="welcome" class="welcome">
+      <div class="hero">
+        <div class="hero-grid"></div><canvas id="core" aria-hidden="true"></canvas>
+        <div class="core-label"><span class="line"></span> NEURAL CORE <span class="line"></span></div>
+        <h1 id="lens" class="lens">Think beyond<span class="lens-accent">.</span></h1>
+        <p>One workspace for ideas, code and everything in between.</p>
+      </div>
+      <div class="tools-heading"><h2>Find your flow</h2><div class="arrows"><button id="prevCard" class="icon-btn" aria-label="Previous mode">←</button><button id="nextCard" class="icon-btn" aria-label="Next mode">→</button></div></div>
+      <div class="ribbon" id="ribbon" aria-label="Choose a workspace mode">
+        <button class="flow-card" data-mode="chat"><span class="card-index">01</span><span class="card-art art-chat">◉</span><span class="card-title">Ask anything</span><span class="card-copy">Explore a question</span></button>
+        <button class="flow-card" data-mode="code"><span class="card-index">02</span><span class="card-art art-code">⌘</span><span class="card-title">Build something</span><span class="card-copy">Write & debug code</span></button>
+        <button class="flow-card" data-mode="think"><span class="card-index">03</span><span class="card-art art-think">◇</span><span class="card-title">Think deeply</span><span class="card-copy">Plan and reason</span></button>
+        <button class="flow-card" data-mode="create"><span class="card-index">04</span><span class="card-art art-create">✦</span><span class="card-title">Get creative</span><span class="card-copy">Generate original ideas</span></button>
+      </div>
+    </section>
+    <section id="messages" class="messages" aria-live="polite" hidden></section>
+    <div class="composer-wrap">
+      <div id="attachments" class="attachments" hidden></div>
+      <form id="composer">
+        <textarea id="prompt" rows="2" placeholder="What are we working on today?" aria-label="Message"></textarea>
+        <div class="composer-bottom"><div class="tools"><button type="button" id="attach" class="tool" aria-label="Attach text file">＋ <span>Attach</span></button><input type="file" id="file" accept=".txt,.md,.csv,.json,.js,.py,.html,.css,.log,.xml,.yaml,.yml" hidden><button type="button" class="tool" id="think">◇ <span>Think</span></button><button type="button" id="voice" class="tool" aria-label="Voice input">◍ <span>Voice</span></button></div><button type="submit" id="send" class="send" aria-label="Send message">↑</button></div>
+      </form>
+      <p class="composer-note">AI can make mistakes. Verify important information.</p>
+    </div>
+  </main>
+</div>
+<dialog id="settings">
+  <form id="config">
+    <div class="modal-head"><h2>Connect to a model</h2><button type="button" id="closeSettings" class="icon-btn" aria-label="Close">×</button></div>
+    <p>Use your local Ollama model, FreeLLMAPI gateway, or configured OpenAI-compatible provider.</p>
+    <label>Provider<select id="provider"><option value="ollama">Ollama · local</option><option value="gateway">FreeLLMAPI · local gateway</option><option value="openai">OpenAI-compatible · server configured</option></select></label>
+    <label>Model<input id="model" list="modelList" placeholder="qwen2.5:3b" required><datalist id="modelList"></datalist></label>
+    <div id="connectionMessage" role="status"></div>
+    <div class="modal-actions"><button type="button" id="refreshModels" class="secondary">Refresh models</button><button type="submit" class="primary">Save connection</button></div>
+    <p class="small">Provider URLs and API keys are configured on the server, never saved in the browser.</p>
+  </form>
+</dialog>
+<div id="toast" role="status" class="toast" hidden></div>
+</body>
+</html>
